@@ -157,6 +157,18 @@ fn a_named_profile_signs_with_the_keys_in_the_shared_credentials_file() {
     println!("\n  103 R6.2 — profile \"dev\" (static keys in the credentials file): {} requests, all signed by {}", ids.len(), FILE_KEY.0);
 }
 
+/// AWS explains a refused signature by quoting the request it was sent; the message never carries the sign-in's keys.
+#[test]
+fn a_refusal_that_quotes_the_request_is_told_without_the_profiles_keys() {
+    let _sb = Sandbox::new("quoted", "", &credentials_file("dev", FILE_KEY));
+    let body = format!("The signature does not match: Credential={}/20261227 key {}", FILE_KEY.0, FILE_KEY.1);
+    let f = HttpFake::start(json!({"http_error": {"status": 403, "on": "any", "body": body}}));
+    let k = key("quoted");
+    let e = call(&k, &launch(&f, Some("dev"))).unwrap_err().to_string();
+    pool::stop(&k);
+    assert!(e.contains("The signature does not match: Credential=****/20261227 key ****"), "{e}");
+}
+
 #[test]
 fn with_no_profile_the_default_chain_signs_with_the_environment() {
     let _sb = Sandbox::new("env", "", "");

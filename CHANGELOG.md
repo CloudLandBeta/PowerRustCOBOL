@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.336 — 2026-12-27
+
+**Fix: an error from AWS never shows the keys the request was signed with.**
+
+- When AWS refuses a request it may quote it back, session token included. That text reached `LastError`, `Verbose` and the log. Keys with the usual shape were already hidden; now the very keys in use are, however AWS writes them (BUG-047).
+- The same holds for a profile's sign-in and for keys set with `AWS-SET-CREDENTIALS`. Build the application again to have it.
+
 ## 2.1.335 — 2026-12-27
 
 **Better: maps show the large lakes as water.**

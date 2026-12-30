@@ -188,7 +188,14 @@ impl Handle {
             }
             other => other,
         };
-        let response = reply.map_err(link_error)?;
+        let mut response = reply.map_err(link_error)?;
+        // A failure is shown and logged, and may quote the request; an answer is the program's and is left as it came.
+        if let Some(e) = &mut response.error {
+            e.message = link.without_keys(&e.message);
+        }
+        if let Some(r) = response.result.as_mut().filter(|r| r.get("isError") == Some(&Value::Bool(true))) {
+            for_each_text(r, &|t| link.without_keys(t));
+        }
         into_result(response).map_err(|e| CallError::Failed(e.to_string()))
     }
 
@@ -247,6 +254,16 @@ impl Handle {
             Link::Stdio(s) => s.stop(),
             Link::Https(l) => l.close(Duration::from_secs(2)),
         }
+    }
+}
+
+/// Put `f` of it in the place of every text inside `v`.
+fn for_each_text(v: &mut Value, f: &dyn Fn(&str) -> String) {
+    match v {
+        Value::String(s) => *s = f(s),
+        Value::Array(items) => items.iter_mut().for_each(|i| for_each_text(i, f)),
+        Value::Object(fields) => fields.values_mut().for_each(|i| for_each_text(i, f)),
+        _ => {}
     }
 }
 

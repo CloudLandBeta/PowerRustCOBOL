@@ -50,6 +50,9 @@ const MAX_BODY: u64 = 64 * 1024 * 1024;
 /// What of an error body is shown.
 const SNIPPET: usize = 400;
 
+/// What of an error body is read, to be shown in part: enough that a session token is not cut in two before it is hidden.
+const ERROR_BODY: u64 = 64 * 1024;
+
 /// Why a request through a link produced no answer to read.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkError {
@@ -79,6 +82,8 @@ struct Inner {
     keys: Option<Arc<super::process::Credentials>>,
     /// The sign-in the connection's profile names; used when the program has set no keys.
     chain: Option<Chain>,
+    /// What that sign-in last provided, so that an error the server sends can be shown without it.
+    signed_with: Mutex<Option<aws_credential_types::Credentials>>,
     wire: Mutex<Wire>,
     /// Counts the sessions this link has forgotten, so that several callers
     /// whose request met the same expired session open one new session between
@@ -107,6 +112,7 @@ impl Link {
                 Chain::new(launch.profile.as_deref(), Some(region))
             }),
             endpoint,
+            signed_with: Mutex::new(None),
             wire: Mutex::new(Wire::default()),
             generation: AtomicU64::new(0),
             closed: AtomicBool::new(false),
@@ -142,9 +148,9 @@ impl Link {
             Class::Answer => {}
             Class::SessionUnknown => {
                 let had_session = lock(&self.0.wire).session_id.is_some();
-                return Err(if had_session { LinkError::SessionUnknown } else { LinkError::Failed(error_text(reply)) });
+                return Err(if had_session { LinkError::SessionUnknown } else { LinkError::Failed(self.error_text(reply)) });
             }
-            Class::Refused => return Err(LinkError::Failed(error_text(reply))),
+            Class::Refused => return Err(LinkError::Failed(self.error_text(reply))),
         }
         self.remember_session(&reply);
         let is_sse = reply
@@ -172,13 +178,39 @@ impl Link {
         }
     }
 
+    /// `text` from the server without the keys this link signs with. AWS explains a refused signature by quoting the
+    /// request it was sent, token included, and an error is shown, logged and kept in `LastError` (R8).
+    pub(crate) fn without_keys(&self, text: &str) -> String {
+        if let Some(keys) = self.0.keys.as_deref() {
+            return keys.with_keys(|k| without_keys(text, &[k.key_id, k.secret, k.token.unwrap_or_default()]));
+        }
+        match lock(&self.0.signed_with).as_ref() {
+            Some(c) => without_keys(text, &[c.access_key_id(), c.secret_access_key(), c.session_token().unwrap_or_default()]),
+            None => text.to_owned(),
+        }
+    }
+
+    /// The start of an error answer's body, as one line.
+    fn error_text(&self, reply: RawReply) -> String {
+        let status = reply.status;
+        let mut raw = Vec::new();
+        let _ = reply.body.take(ERROR_BODY).read_to_end(&mut raw);
+        let one_line = String::from_utf8_lossy(&raw).split_whitespace().collect::<Vec<_>>().join(" ");
+        let shown: String = self.without_keys(&one_line).chars().take(SNIPPET).collect();
+        if shown.is_empty() {
+            format!("HTTP {status} from the AWS service")
+        } else {
+            format!("HTTP {status} from the AWS service: {shown}")
+        }
+    }
+
     /// Send a notification frame (no answer is owed).
     pub(crate) fn notify(&self, bytes: &[u8], timeout: Duration) -> Result<(), LinkError> {
         let reply = self.post(bytes, timeout)?;
         match classify(&reply) {
             Class::Answer => Ok(()),
             Class::SessionUnknown => Err(LinkError::SessionUnknown),
-            Class::Refused => Err(LinkError::Failed(error_text(reply))),
+            Class::Refused => Err(LinkError::Failed(self.error_text(reply))),
         }
     }
 
@@ -273,6 +305,7 @@ impl Link {
             ChainError::Timeout => LinkError::Timeout,
             ChainError::Failed(why) => LinkError::Failed(why),
         })?;
+        *lock(&self.0.signed_with) = Some(credentials.clone());
         let identity: Identity = credentials.into();
         self.sign_with(&identity, method, headers, body)
     }
@@ -295,7 +328,8 @@ impl Link {
             SignableBody::Bytes(body),
         )
         .map_err(|_| LinkError::Failed("the AWS request could not be signed".into()))?;
-        let (instructions, _signature) = sign(signable, &params)
+        // The signer writes the request and the key id to the log at its finest level: this one call is not logged (R8).
+        let (instructions, _signature) = tracing::dispatcher::with_default(&tracing::Dispatch::none(), || sign(signable, &params))
             .map_err(|_| LinkError::Failed("the AWS request could not be signed".into()))?
             .into_parts();
         for (name, value) in instructions.headers() {
@@ -362,19 +396,29 @@ fn classify(reply: &RawReply) -> Class {
     }
 }
 
-/// The start of an error answer's body, as one line.
-fn error_text(reply: RawReply) -> String {
-    let status = reply.status;
-    let mut raw = Vec::new();
-    let _ = reply.body.take(SNIPPET as u64 * 4).read_to_end(&mut raw);
-    let text = String::from_utf8_lossy(&raw);
-    let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let shown: String = one_line.chars().take(SNIPPET).collect();
-    if shown.is_empty() {
-        format!("HTTP {status} from the AWS service")
-    } else {
-        format!("HTTP {status} from the AWS service: {shown}")
+/// `text` without the key id, secret or token of `keys`: as they are, and as an address or a JSON text writes them.
+fn without_keys(text: &str, keys: &[&str]) -> String {
+    let mut out = text.to_owned();
+    for key in keys.iter().filter(|k| !k.is_empty()) {
+        for written in [(*key).to_owned(), key.replace('/', "\\/"), percent(key)] {
+            if out.contains(&written) {
+                out = out.replace(&written, "****");
+            }
+        }
     }
+    out
+}
+
+/// `text` as SigV4 writes it in an address: everything but letters, digits and `-._~` as `%XX`.
+fn percent(text: &str) -> String {
+    text.bytes().fold(String::with_capacity(text.len()), |mut out, b| {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+        out
+    })
 }
 
 fn read_error(e: &std::io::Error) -> LinkError {
@@ -460,6 +504,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(seen, 2);
+    }
+
+    #[test]
+    fn a_key_is_hidden_however_the_server_writes_it() {
+        let token = "ab/cd+ef==";
+        let text = r"raw ab/cd+ef== json ab\/cd+ef== address ab%2Fcd%2Bef%3D%3D key KEY-1 secret s3 end";
+        assert_eq!(without_keys(text, &["KEY-1", "s3", token]), "raw **** json **** address **** key **** secret **** end");
+        assert_eq!(without_keys("nothing here", &["", "KEY-1"]), "nothing here", "an absent token hides nothing");
     }
 
     #[test]

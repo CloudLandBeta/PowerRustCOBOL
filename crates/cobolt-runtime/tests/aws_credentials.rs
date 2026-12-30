@@ -27,6 +27,11 @@
 
 #![cfg(feature = "aws")]
 
+mod support {
+    #[path = "http_fake.rs"]
+    pub mod http_fake;
+}
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
@@ -40,6 +45,7 @@ use cobolt_runtime::aws::pool::{self, Budget, ServerKey};
 use cobolt_runtime::aws::{credentials, ops, process};
 use cobolt_runtime::{FormEvent, Interpreter};
 use serde_json::json;
+use support::http_fake::HttpFake;
 
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -625,6 +631,121 @@ fn the_keys_reach_their_server_and_no_other_surface() {
         eprintln!("    {:<74} {:>9} bytes  {}", s.surface, s.bytes, if s.found.is_empty() { "clean".to_string() } else { format!("HELD {:?}", s.found) });
     }
     eprintln!("    {} surfaces scanned, {} held a planted value", scans.len(), leaked.len());
+    assert!(leaked.is_empty(), "planted values leaked: {:?}", leaked.iter().map(|s| (&s.surface, &s.found)).collect::<Vec<_>>());
+}
+
+/// Spec 103 AC7: the same keys on the native HTTPS path, where they sign and start no program. The key id and the token
+/// travel in the request's own headers and the secret nowhere; no other surface holds any of them, not even when the
+/// server's refusal repeats the request it was sent, as AWS's *SignatureDoesNotMatch* does.
+#[test]
+fn the_keys_sign_for_the_hosted_server_and_reach_no_other_surface() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    init();
+    let p = planted("https");
+    let echo = format!(
+        "The request signature we calculated does not match. The Canonical String for this request should have been 'POST\n/mcp\n\nx-amz-security-token:{}\n' Credential={}/20261227/us-east-1/aws-mcp/aws4_request {}",
+        p.token, p.key, p.secret
+    );
+    let tools = json!([{"name": "app_f", "inputSchema": {"type": "object", "properties": {"parameters": {"type": "object"}}}}]);
+    let answer = json!({"app_f": {"content": [{"type": "text", "text": r#"[{"id":1,"name":"Ana"}]"#}], "isError": false}});
+    let server = |extra: serde_json::Value| {
+        let mut script = json!({"tools": tools, "answers": answer});
+        for (k, v) in extra.as_object().unwrap() {
+            script[k] = v.clone();
+        }
+        HttpFake::start(script)
+    };
+    let servers = [
+        ("OK", server(json!({}))),
+        ("SSE", server(json!({"sse": true}))),
+        ("SIGNATURE", server(json!({"http_error": {"status": 403, "on": "tools/call", "body": json!({"message": echo}).to_string()}}))),
+        ("PLAIN", server(json!({"http_error": {"status": 500, "on": "any", "body": echo}}))),
+        ("TOOL", server(json!({"fail_with": echo}))),
+        ("EXPIRED", server(json!({"always_unknown_session": true}))),
+        ("SILENT", server(json!({"silent": ["app_f"]}))),
+    ];
+    let conn = |tag: &str, url: &str| AwsConnection {
+        id: format!("id-https-{tag}"),
+        name: format!("conn-https-{tag}"),
+        profile: "test".into(),
+        region: "eu-west-1".into(),
+        routes_override: format!("[servers.hosted]\ntransport = 'https'\nurl = '{url}'\nservice = 'aws-mcp'\nsigning_region = 'us-east-1'\n"),
+        ..Default::default()
+    };
+    let nobody = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://127.0.0.1:{}/mcp", l.local_addr().unwrap().port())
+    };
+    let mut conns: Vec<(String, AwsConnection)> = servers.iter().map(|(tag, f)| (format!("AWS-{tag}"), conn(tag, &f.url))).collect();
+    conns.push(("AWS-NOBODY".into(), conn("NOBODY", &nobody)));
+    connections::publish(conns.iter().map(|(_, c)| c.clone()).collect());
+
+    let mut body = String::new();
+    for (ctrl, c) in &conns {
+        body.push_str(&set(&c.name, &p));
+        body.push_str(&invoke(ctrl));
+        body.push_str(&every_property(ctrl));
+    }
+    let controls: Vec<(&str, &str, &[(&str, &str)])> = conns
+        .iter()
+        .map(|(ctrl, c)| {
+            let own: &[(&str, &str)] = if ctrl == "AWS-SILENT" { &[("ServerId", "hosted"), ("TimeoutMs", "300")] } else { &[("ServerId", "hosted")] };
+            (ctrl.as_str(), c.name.as_str(), own)
+        })
+        .collect();
+    let r = run(program(&body), &controls, None);
+
+    // The calls were made and signed with the keys, and the failures are told.
+    for tag in ["OK", "SSE"] {
+        assert_eq!(r.line(&format!("BODY AWS-{tag} ")), r#"[{"id":1,"name":"Ana"}]"#, "{:?}", r.lines);
+    }
+    for tag in ["SIGNATURE", "PLAIN", "TOOL", "EXPIRED", "SILENT", "NOBODY"] {
+        assert!(!r.line(&format!("ERROR AWS-{tag} ")).is_empty(), "{tag} reported nothing: {:?}", r.lines);
+    }
+    for (tag, f) in &servers {
+        assert!(f.count_http("POST") > 0, "{tag} was never asked");
+        for q in f.requests() {
+            assert_eq!(q.header("x-amz-security-token"), Some(p.token.as_str()), "{tag}");
+            assert!(q.header("authorization").is_some_and(|a| a.contains(&p.key)), "{tag}");
+            let elsewhere = q.headers.iter().filter(|(k, _)| k != "x-amz-security-token" && k != "authorization");
+            let rest = format!("{} {:?} {}", q.path, elsewhere.collect::<Vec<_>>(), String::from_utf8_lossy(&q.body));
+            assert!(p.found_in(&rest).is_empty(), "{tag}: {rest}");
+            assert!(!format!("{:?}", q.headers).contains(&p.secret), "{tag}: the secret is never sent");
+        }
+    }
+
+    let (_, ok) = &conns[0];
+    let mut scans = vec![
+        scan("program output: Verbose, properties, rows, statuses, errors", &r.text(), &p),
+        scan("tracing events, every level", &tracing_log().lock().unwrap(), &p),
+        scan("event trace file (COBOLT_EVENT_TRACE)", &std::fs::read_to_string(trace_file()).unwrap_or_default(), &p),
+        scan("this process's own environment", &std::env::vars().map(|(k, v)| format!("{k}={v}\n")).collect::<String>(), &p),
+        scan("the connections", &format!("{:?}", conns), &p),
+    ];
+    // What a started session looks like when something prints it, and the error a caller of the pool is given.
+    let keys = Arc::new(process::Credentials::new(p.key.clone(), p.secret.clone(), p.token.clone()));
+    for (tag, f) in &servers {
+        let launch = process::Launch {
+            region: Some("eu-west-1".into()),
+            credentials: Some(keys.clone()),
+            https: Some(process::HttpsEndpoint { url: f.url.clone(), service: "aws-mcp".into(), signing_region: "us-east-1".into(), metadata: Vec::new() }),
+            ..Default::default()
+        };
+        let key = ServerKey { connection: format!("https-scan-{tag}"), server: "hosted".into() };
+        let budget = Budget { call: Duration::from_millis(600), start: Duration::from_secs(10) };
+        let outcome = pool::call_tool(&key, &launch, cobolt_mcp::Mode::Handshake, "app_f", json!({}), budget);
+        scans.push(scan(format!("Debug of the launch and of what {tag} answered"), &format!("{launch:?} {launch:#?} {:?}", outcome.map(|_| "answered")), &p));
+        pool::stop(&key);
+        pool::stop(&ServerKey { connection: conn(tag, "").id, server: "hosted".into() });
+    }
+    assert_eq!(r.line("ERROR AWS-OK "), "", "{}", ok.name);
+    let leaked: Vec<&Scan> = scans.iter().filter(|s| !s.found.is_empty()).collect();
+    for s in &scans {
+        eprintln!("    {:<74} {:>9} bytes  {}", s.surface, s.bytes, if s.found.is_empty() { "clean".to_string() } else { format!("HELD {:?}", s.found) });
+    }
+    if !leaked.is_empty() {
+        r.lines.iter().filter(|l| !p.found_in(l).is_empty()).for_each(|l| eprintln!("    >> {l}"));
+    }
     assert!(leaked.is_empty(), "planted values leaked: {:?}", leaked.iter().map(|s| (&s.surface, &s.found)).collect::<Vec<_>>());
 }
 
