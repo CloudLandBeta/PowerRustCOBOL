@@ -1238,15 +1238,29 @@ function endMove(ev) {
   state.suppressClick = true;
   setTimeout(() => { state.suppressClick = false; }, 0); // no click follows a drag let go elsewhere
   if (ev.type === 'pointercancel') { relook(); return; }
+  // A drag begun before this one is kept starts from here.
+  const c = placeOf(g.c.visual);
+  if (c) Object.assign(c.free || c, g.to);
   lookSend(look_place, { visual: g.c.visual, what: 'rect', value: JSON.stringify(g.to) });
 }
 document.addEventListener('pointerup', endMove);
 document.addEventListener('pointercancel', endMove);
 
 async function nudge(key, resize) {
-  const c = placeOf(state.selected);
   // A key held down waits for its last step to be kept.
-  if (!c || state.opened.readOnly || state.nudging) return;
+  if (!placeOf(state.selected) || state.opened.readOnly || state.nudging) return;
+  const asked = { visuals: state.picked, ff: gridFf(), visual: state.selected, what: 'rect' };
+  state.nudging = true;
+  // Worked out in its turn, from where the change before it left the card.
+  const step = async () => {
+    const c = placeOf(asked.visual);
+    return c && writeLook(look_place, Object.assign(asked, { value: JSON.stringify(nudged(c, key, resize)) }));
+  };
+  try { await inTurn(step); } finally { state.nudging = false; }
+}
+
+// The card's place after one step of an arrow key.
+function nudged(c, key, resize) {
   const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
   const f = c.free;
   const at = f || c;
@@ -1261,9 +1275,7 @@ async function nudge(key, resize) {
     to.x = Math.min(wide - to.w, Math.max(0, to.x + dx * step[0]));
     to.y = Math.max(0, to.y + dy * step[1]);
   }
-  state.nudging = true;
-  await lookSend(look_place, { visual: c.visual, what: 'rect', value: JSON.stringify(to) });
-  state.nudging = false;
+  return to;
 }
 
 // ── the band designer (spec 117 §12.3, T79) ──────────────────────────────────
@@ -1295,9 +1307,13 @@ function pickPaper(picked, band) {
   paintPaper();
 }
 
+// `value` may be a function: worked out in its turn, from the page as the change before it left it.
 function paperSend(what, value, i) {
   const asked = { page: state.page, picked: state.paper.picked, band: state.paper.band, what, value: value || '', i: i || '' };
-  return inTurn(() => writePaper(asked));
+  return inTurn(async () => {
+    if (typeof value === 'function') asked.value = value(state.opened.insight.pages.find((p) => p.id === asked.page));
+    return writePaper(asked);
+  });
 }
 
 async function writePaper(asked) {
@@ -1385,6 +1401,12 @@ document.addEventListener('pointerdown', (ev) => {
 document.addEventListener('pointermove', (ev) => {
   const d = state.pdrag;
   if (!d) return;
+  if (!d.svg.isConnected) {
+    // The answer to an earlier change drew the surface again: the drag goes on, on the new one.
+    const now = app().querySelector('.canvas svg.bands');
+    if (!now) return;
+    Object.assign(d, { svg: now, w: undefined, h: undefined, y: undefined });
+  }
   const p = svgPoint(d.svg, ev);
   const [dx, dy] = [p.x - d.from.x, p.y - d.from.y];
   if (!d.by && Math.hypot(dx, dy) < 4) return;
@@ -1399,6 +1421,7 @@ document.addEventListener('pointermove', (ev) => {
     }
   } else if (d.kind === 'resize') {
     const frame = d.svg.querySelector('.el.on .frame');
+    if (!frame) return;
     if (!d.w) [d.w, d.h] = [Number(frame.getAttribute('width')), Number(frame.getAttribute('height'))];
     frame.setAttribute('width', Math.max(1, d.w + dx));
     frame.setAttribute('height', Math.max(1, d.h + dy));
@@ -1415,8 +1438,7 @@ function endPaperDrag(ev) {
   if (!d || !d.by) return;
   if (ev.type === 'pointercancel') return paintPaper();
   if (d.kind !== 'edge') return paperSend(d.kind, JSON.stringify(d.by));
-  const height = paperPage().paper.bands[Number(d.band)].height;
-  paperSend('band_height', String(Math.max(0, height + d.by.dy)), d.band);
+  paperSend('band_height', (page) => String(Math.max(0, (page?.paper?.bands?.[Number(d.band)]?.height || 0) + d.by.dy)), d.band);
 }
 document.addEventListener('pointerup', endPaperDrag);
 document.addEventListener('pointercancel', endPaperDrag);

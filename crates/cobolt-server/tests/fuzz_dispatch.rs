@@ -739,13 +739,17 @@ async fn floods_are_absorbed_and_the_slots_come_back() {
     assert!(refused >= 900, "the hellos were refused as the message they are ({refused} of 1000 seen)");
     assert!(send(&mut c, &ping_call(99)).await);
     let mut answered = false;
-    for _ in 0..50 {
-        if let Got::Msg(m) = recv(&mut c, Duration::from_secs(2)).await {
-            if m.contains("\"id\":99") {
+    // By time, not by count: on a busy computer more refusals than any small number may still be on their way.
+    let end = Instant::now() + Duration::from_secs(100);
+    while Instant::now() < end {
+        match recv(&mut c, Duration::from_secs(2)).await {
+            Got::Msg(m) if m.contains("\"id\":99") => {
                 assert!(m.contains("\"reply\""), "{m}");
                 answered = true;
                 break;
             }
+            Got::Closed(_) => break,
+            _ => {}
         }
     }
     assert!(answered, "a call is answered after the hello flood");

@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.340 — 2026-12-27
+
+**Fix: in Visual Insight Studio, a quick key or drag no longer undoes the one before it.**
+
+- An arrow key pressed right after a visual was dragged put it back where it was before the drag. A second drag could do the same (BUG-050).
+- On a paper report page, a band whose edge was dragged while an earlier change was still being saved could get a wrong height, or be refused.
+- It showed on slow computers, where a change takes longer to save.
+
 ## 2.1.339 — 2026-12-27
 
 **Fix: a web application's container images work in the browser.**

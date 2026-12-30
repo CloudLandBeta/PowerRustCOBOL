@@ -74,10 +74,19 @@ fn status(page: &mut cdp::Page) -> String {
 /// selected in the page and what has the keyboard.
 fn says(page: &mut cdp::Page, start: &str) {
     if let Err(e) = page.wait_for(&format!("document.querySelector('#app .status')?.textContent.startsWith({start:?})"), 5) {
-        let at = page.eval("JSON.stringify({ selected: String(getSelection()), keyboard: document.activeElement?.outerHTML.slice(0, 200), focus: document.hasFocus() })");
-        panic!("{e}: the line says {:?}; {at:?}", status(page));
+        let at = page.eval("JSON.stringify({ selected: String(getSelection()), keyboard: document.activeElement?.outerHTML.slice(0, 80), focus: document.hasFocus(), happened: window.happened })");
+        panic!("{e}: the line says {:?}; the canvas shows {:?}; {at:?}", status(page), cards(page));
     }
 }
+
+/// The keys, pastes and lines of the page in their order, for a failure to tell: whether the Studio took a key, and the
+/// text selected and the visual selected when it came.
+const HAPPENED: &str = "window.happened = []; addEventListener('DOMContentLoaded', () => {
+    const tell = (what) => window.happened.push(Math.round(performance.now()) + ' ' + what);
+    for (const kind of ['keydown', 'copy', 'cut', 'paste']) addEventListener(kind, (e) => tell([kind, e.key || '', e.ctrlKey ? 'ctrl' : '', e.metaKey ? 'meta' : '', e.defaultPrevented ? 'taken' : 'not taken', 'on ' + e.target.nodeName, 'text \"' + String(getSelection()).slice(0, 40) + '\"', 'visual ' + (document.querySelector('.canvas .selected')?.dataset.visual || 'none')].join(' ')));
+    let line = '';
+    new MutationObserver(() => { const now = document.querySelector('#app .status')?.textContent || ''; if (now !== line) tell('line ' + (line = now)); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+});";
 
 fn select(page: &mut cdp::Page, visual: &str) {
     page.click_at(&format!(
@@ -129,6 +138,7 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
     let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
     let mut page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
     page.resize(1440, 900).unwrap();
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": HAPPENED })).unwrap();
     page.navigate(&server.launch_url(Some(ID)).unwrap()).unwrap();
     let before = wait_cards(&mut page, "the canvas did not draw", |c| !c.is_empty());
     let first = before[0].clone();

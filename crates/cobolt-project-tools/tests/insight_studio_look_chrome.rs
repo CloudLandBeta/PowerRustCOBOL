@@ -177,6 +177,42 @@ fn open(tmp: &Path, mut page: cdp::Page) -> (Studio, impl Sized) {
     (Studio { page, draft: proj.join("insights").join(ID).join("insight.cins"), shots }, server)
 }
 
+/// The Studio's changes are answered 0.7 s late: a slow computer.
+const LATE: &str = "(() => { const soon = window.fetch; window.fetch = async (path, o) => { const r = await soon(path, o); if (path === 'api/patch') await new Promise((done) => setTimeout(done, 700)); return r; }; return true; })()";
+
+/// A key or a drag that comes before the last change is answered goes on from that change. The key's step was worked out
+/// from the place before the drag, and put the visual back there.
+#[test]
+fn a_key_or_a_drag_before_the_answer_goes_on_from_the_last_change() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("prc-studio-late-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, chrome.new_page().unwrap_or_else(|e| panic!("{e}")));
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the canvas did not draw");
+    s.click(&card("v-table"));
+    s.wait("!!document.querySelector('.canvas .selected[data-visual=\"v-table\"]')", "not selected");
+    let x = s.kept("v-table", "the table", |_| true)["layout"]["desktop"]["x"].as_i64().unwrap();
+    let cell = s.eval("(() => { const p = document.querySelector('.canvas .pr-insight-page'); return (p.clientWidth + 4) / 12; })()").as_f64().unwrap();
+    s.eval(LATE);
+    let drag = |s: &mut Studio, cells: f64| {
+        let r = s.rect(&card("v-table"));
+        s.drag((r[0] + 60.0, r[1] + 14.0), (cell * cells, 0.0));
+    };
+    drag(&mut s, -2.0);
+    s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37})).unwrap();
+    s.kept("v-table", "the key did not go on from the drag", |v| v["layout"]["desktop"]["x"] == x - 3);
+    s.wait("!document.querySelector('.canvas .moving')", "still dragging");
+    std::thread::sleep(Duration::from_millis(900));
+    drag(&mut s, 1.0);
+    drag(&mut s, 1.0);
+    s.kept("v-table", "the second drag did not go on from the first", |v| v["layout"]["desktop"]["x"] == x - 1);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// The insight's filters are written in Design and nowhere else (operator, 2026-12-25): from the funnel beside a field and
 /// from the panel's list; named, given a start, moved, removed with the keyboard and brought back by Undo. Preview has the
 /// panel its readers get: it folds to give the visuals its width, says what it keeps, and is a sheet on a phone.

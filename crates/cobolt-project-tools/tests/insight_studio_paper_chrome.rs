@@ -133,6 +133,9 @@ impl Studio {
     }
 }
 
+/// The Studio's changes are answered 0.7 s late: a slow computer.
+const LATE: &str = "(() => { const soon = window.fetch; window.fetch = async (path, o) => { const r = await soon(path, o); if (path === 'api/patch') await new Promise((done) => setTimeout(done, 700)); return r; }; return true; })()";
+
 #[test]
 fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     let Some(exe) = cdp::find_chrome() else {
@@ -226,6 +229,23 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
         .unwrap();
     s.until("the barcode was not dropped", move |s| s.band("listing", "detail").1["elements"].as_array().unwrap().len() == count + 1);
     s.shot("barcode");
+
+    // The answer to a change comes while the next drag is under way: the surface is drawn again under it, and the drag
+    // goes on there, from the height that change left.
+    s.page.eval("window.soon = window.fetch").unwrap();
+    s.page.eval(LATE).unwrap();
+    let height = s.band("listing", "detail").1["height"].as_f64().unwrap();
+    let edge = format!("svg.bands [data-edge=\"{detail}\"]");
+    s.drag(&edge, (0.0, 20.0));
+    let from = s.at(&edge);
+    s.page.eval("document.querySelector('svg.bands').dataset.old = '1'").unwrap();
+    s.mouse("mousePressed", from, 1);
+    s.mouse("mouseMoved", (from.0, from.1 + 8.0), 1);
+    s.until("the surface was not drawn again", |s| s.page.eval("!document.querySelector('svg.bands').dataset.old").unwrap() == true);
+    s.mouse("mouseMoved", (from.0, from.1 + 20.0), 1);
+    s.mouse("mouseReleased", (from.0, from.1 + 20.0), 0);
+    s.until("the second drag did not go on from the first", move |s| (s.band("listing", "detail").1["height"].as_f64().unwrap() - (height + 40.0)).abs() <= 1.0);
+    s.page.eval("window.fetch = window.soon; true").unwrap();
 
     // A chart put under the template's own in the report footer, whose band grows for it, and its type chosen.
     let footer = s.band("listing", "reportFooter").0;
