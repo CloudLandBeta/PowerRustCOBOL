@@ -6094,7 +6094,10 @@ fn draw_control_body(
                             crate::viewer_insight::InsightLayout::Paper => "Print".to_owned(),
                             _ => st.layout.clone(),
                         };
-                        viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &layout, running)
+                        {
+                            let why = ctrl.get_prop("LastError").map(|v| v.as_str().trim().to_owned()).unwrap_or_default();
+                            viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &layout, running, &why)
+                        }
                     }
                 };
                 insight_pages.push(insight.as_ref().map(|(_, n)| *n));
@@ -9715,6 +9718,8 @@ pub enum ViewerPageContent {
     Pdf(crate::viewer::PdfDocument),
     /// A page of an insight's draft, as the designer draws it.
     Insight(InsightSketch),
+    /// Why a running form shows nothing here; empty while it opens what it will show.
+    Notice(String),
 }
 
 /// The drawing of an insight's page ([`crate::viewer_sketch`]).
@@ -9788,6 +9793,35 @@ fn viewer_local_path(ctx: &egui::Context, source: &str) -> Option<std::path::Pat
     }
 }
 
+/// Says that `ctx` draws a running form, not the designer's canvas. A Viewer there never shows an insight's draft: it
+/// shows the published version, or why there is none.
+pub fn set_running_form(ctx: &egui::Context) {
+    ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new("running-form"), true));
+}
+
+/// Whether [`set_running_form`] was said of `ctx`.
+fn is_running_form(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.data.get_temp(egui::Id::new("running-form"))).unwrap_or(false)
+}
+
+/// The Viewers of this window whose insight page is on screen in the host's web view, after each frame. The next one
+/// paints nothing in that place, so nothing shows beside the page while the web view catches up with a resize.
+pub fn set_insight_pages_on_screen(ctx: &egui::Context, viewers: std::collections::BTreeSet<String>) {
+    let id = egui::Id::new(("insight-pages-on-screen", ctx.viewport_id()));
+    let before = ctx.memory(|m| m.data.get_temp::<Arc<std::collections::BTreeSet<String>>>(id));
+    if before.map_or(!viewers.is_empty(), |b| *b != viewers) {
+        ctx.memory_mut(|m| m.data.insert_temp(id, Arc::new(viewers)));
+        ctx.request_repaint();
+    }
+}
+
+/// Whether the page of `ctrl_id` is on screen, as [`set_insight_pages_on_screen`] was told (upper-case names).
+fn insight_page_on_screen(ctx: &egui::Context, ctrl_id: &str) -> bool {
+    let id = egui::Id::new(("insight-pages-on-screen", ctx.viewport_id()));
+    ctx.memory(|m| m.data.get_temp::<Arc<std::collections::BTreeSet<String>>>(id))
+        .is_some_and(|all| all.contains(&ctrl_id.to_ascii_uppercase()))
+}
+
 /// What a Viewer whose `Source` is an `insight:` reference shows until a host runs the insight
 /// player (spec 117 §11.2, T38 and T39), with the insight's page count; `None` for any other source.
 ///
@@ -9798,15 +9832,18 @@ fn viewer_local_path(ctx: &egui::Context, source: &str) -> Option<std::path::Pat
 /// insight or an unknown page is shown with its reason, as `LastError` would give it.
 ///
 /// A running form shows what its host loaded (`running`: the version `InsightVersion` reports and
-/// the view's current page, from 0): that version's definition, at that page.
+/// the view's current page, from 0): that version's definition, at that page. With no version loaded
+/// it says why (`last_error` when the insight's record gives no reason), or nothing while it opens.
 pub(crate) fn viewer_insight_content(
     ctx: &egui::Context,
     ctrl_id: &str,
     source: &str,
     layout: &str,
     running: Option<(u32, usize)>,
+    last_error: &str,
 ) -> Option<(Arc<ViewerPageContent>, usize)> {
     let reference = crate::viewer_insight::insight_reference(source)?;
+    let waiting = running.is_none() && is_running_form(ctx);
     let file = reference.as_ref().ok().map(|r| match running {
         Some((v, _)) => crate::assets::resolve(&format!("{}/insight.cins", r.version_folder(v))),
         None => crate::assets::resolve(&r.draft_file()),
@@ -9815,11 +9852,15 @@ pub(crate) fn viewer_insight_content(
     // The record too: publishing changes what the sketch says.
     let stamp = file.as_deref().map(|p| (written(p), written(&p.with_file_name("state.toml"))));
     let view = crate::viewer_insight::insight_layout(layout);
-    let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp, running));
+    let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp, running, waiting.then(|| last_error.to_owned())));
     if let Some(hit) = ctx.memory(|m| m.data.get_temp::<(Arc<ViewerPageContent>, usize)>(id)) {
         return Some(hit);
     }
-    let made = insight_page_content(reference, file.as_deref(), view, running);
+    let made = if waiting {
+        (ViewerPageContent::Notice(crate::viewer_insight::running_note(&reference, last_error)), 1)
+    } else {
+        insight_page_content(reference, file.as_deref(), view, running)
+    };
     let made = (Arc::new(made.0), made.1);
     ctx.memory_mut(|m| m.data.insert_temp(id, made.clone()));
     Some(made)
@@ -10181,7 +10222,7 @@ fn content_searchable_text(content: &ViewerPageContent) -> Option<String> {
         ViewerPageContent::Text(t) => Some(t.clone()),
         ViewerPageContent::Markdown { doc, .. } => doc.searchable_text(),
         ViewerPageContent::Pdf(doc) => doc.searchable_text(),
-        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) => None,
+        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) | ViewerPageContent::Notice(_) => None,
     }
 }
 
@@ -12305,8 +12346,30 @@ fn draw_viewer_page(
         return result;
     };
 
+    // The host's web view is the page: its summary is only for where none runs.
+    if st.view_index == 0 && crate::viewer_insight::is_insight_source(&st.source) && insight_page_on_screen(ctx, &ctrl.id) {
+        viewer_stash_measurements(ctx, &ctrl.id, st.view_index, &result);
+        return result;
+    }
+
     if let ViewerPageContent::Insight(InsightSketch(sketch)) = content {
         result.content_height = crate::viewer_sketch::paint(painter, content_rect, sketch, st.zoom_pct.max(1) as f32 / 100.0, st.scroll, alpha_mul);
+        draw_viewer_slider(painter, result.slider_track, st, ink, a);
+        viewer_stash_measurements(ctx, &ctrl.id, st.view_index, &result);
+        return result;
+    }
+
+    if let ViewerPageContent::Notice(why) = content {
+        // In the middle of what can be seen: a Viewer may be larger than its form.
+        let seen = view_rect.intersect(painter.clip_rect()).intersect(ctx.content_rect());
+        if seen.is_positive() && !why.is_empty() {
+            let wrap = (seen.width() - 48.0).clamp(80.0, 560.0);
+            let mut job = egui::text::LayoutJob::simple(why.clone(), egui::FontId::proportional(15.0), ink.gamma_multiply(alpha_mul.clamp(0.0, 1.0)), wrap);
+            job.halign = egui::Align::Center;
+            let words = painter.layout_job(job);
+            let top = (seen.center().y - words.size().y / 2.0).max(seen.min.y + 12.0);
+            painter.galley(egui::pos2(seen.center().x, top), words, ink);
+        }
         draw_viewer_slider(painter, result.slider_track, st, ink, a);
         viewer_stash_measurements(ctx, &ctrl.id, st.view_index, &result);
         return result;
@@ -12395,7 +12458,7 @@ fn draw_viewer_page(
                 .unwrap_or_else(|| doc.searchable_text().unwrap_or_default());
             (pdf_text.as_str(), None)
         }
-        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) => unreachable!("handled above"),
+        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) | ViewerPageContent::Notice(_) => unreachable!("handled above"),
     };
 
     let font_size = st.painted_font_size();

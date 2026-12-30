@@ -585,6 +585,21 @@ pub fn draft_note(reference: &InsightRef) -> (String, bool) {
     }
 }
 
+/// What a running form's Viewer says in place of an insight it does not show; empty while the insight only has to open.
+pub fn running_note(reference: &Result<InsightRef, InsightRefError>, last_error: &str) -> String {
+    let why = match reference {
+        Err(e) => e.to_string(),
+        Ok(r) => match read_state(r).and_then(|state| resolve_version(r, &state)) {
+            Err(OpenError::NotLive(_)) => {
+                return "This insight is not published yet.\n\nPublish it in Visual Insight Studio, or right-click it in the project tree and choose Publish. Then run the form again.".into();
+            }
+            Err(e) => e.to_string(),
+            Ok(_) => last_error.to_owned(),
+        },
+    };
+    if why.is_empty() { why } else { format!("This Viewer cannot show its insight: {why}.") }
+}
+
 /// The version `reference` shows when the form runs, from the insight's record: the pinned one, or
 /// the one live on Development for `@Live`.
 pub fn resolve_version(reference: &InsightRef, state: &cobolt_insight::state::StateFile) -> Result<u32, OpenError> {

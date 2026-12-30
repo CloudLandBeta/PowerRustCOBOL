@@ -1,5 +1,14 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.344 — 2026-12-29
+
+**Fix: an insight inside a form stays in its Viewer, and the cards of an insight no longer flicker at their borders.**
+
+- On macOS, a form that lets the desktop show through it, as every form in the Spatial theme does, had a clear title bar: its name and buttons lay over whatever was behind. The bar now has the system's own background, light or dark, in **Run Form** and in built applications, for every window of the application (BUG-053).
+- A running form no longer draws the sketch of an insight that is not published. The Viewer says so, and how to publish it (BUG-054). The sketch is for the designer only.
+- On macOS, a form made taller while it ran pushed the insight down inside its Viewer, and a plain grey summary of the page showed above it. The insight now stays in its place, and nothing is painted behind it (BUG-055).
+- A card that moves under the pointer rose and fell over and over when the pointer was on its border, most of all at the top and the sides. So did the marks of a chart and the value beside the pointer. They now let go only once the pointer is some way outside (BUG-056). An insight that is already published keeps its own page: publish it again to get this. The Studio lets you, though nothing in the insight changed.
+
 ## 2.1.343 — 2026-12-29
 
 **New: publish an insight from Visual Insight Studio.**

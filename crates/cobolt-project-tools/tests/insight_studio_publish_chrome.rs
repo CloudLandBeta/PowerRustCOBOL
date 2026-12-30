@@ -153,6 +153,15 @@ fn publish_checks_publishes_and_says_what_it_did() {
     let same = wait(&mut page, PANEL, "nothing to publish", |t| t.contains("Nothing changed since version 1"));
     assert!(!same.contains("Version label"), "{same}");
     page.eval(escape).unwrap();
+    // Published by an earlier product, whose page was another: the same draft can be published again.
+    let script = folder.join("versions/v0001/bundle/index.js");
+    let own = std::fs::read(&script).unwrap();
+    cobolt_insight::version::make_writable(&folder.join("versions"));
+    std::fs::write(&script, "// an earlier page").unwrap();
+    click(&mut page, "[data-tool=publish]");
+    wait(&mut page, PANEL, "a newer page to publish", |t| t.contains("Version label"));
+    std::fs::write(&script, own).unwrap();
+    page.eval(escape).unwrap();
 
     // A change in the Studio: the title bar says so, and there is something to publish.
     page.eval("document.querySelector('.canvas .pr-insight-card').click()").unwrap();

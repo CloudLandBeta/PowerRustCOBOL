@@ -8303,12 +8303,12 @@ unsaturated accents. It is the one **see-through** theme:
   its own just below the box, the way a native dropdown does; it takes the
   keyboard, and a click anywhere else closes it. Under every other theme the
   list stays inside the form.
-- **The IDE's own windows keep the system's title bar.** PowerRustCOBOL AI
-  wears Spatial too, and its windows are transparent so the desktop can show
-  through them. On macOS a transparent window has no colour of its own for its
-  title bar, which would then show the desktop behind it; the IDE therefore
-  gives the title bar of each of its windows the colour macOS uses for a
-  window — light or dark, following the system — while everything below the
+- **Every window keeps the system's title bar.** A Spatial window is
+  transparent so the desktop can show through it, and so are the windows of
+  PowerRustCOBOL AI, which wears Spatial too. On macOS a transparent window
+  has no colour of its own for its title bar, which would then show the
+  desktop behind it; your application and the IDE therefore give the title
+  bar of each of their windows the colour macOS uses for a window — light or dark, following the system — while everything below the
   bar stays see-through. The buttons and the title stay exactly where macOS
   puts them; only the colour behind them is added. Windows and Linux draw
   their own title bars and are not touched.
@@ -22782,7 +22782,9 @@ and each says *Not in this version yet* when you point at it: **Viewing as**, **
 Its panel first checks the insight and the project. An error keeps the button off and is listed with
 what to fix; a warning does not. Write a label, release notes and a reason, if you want them, and
 click **Publish**: each step is shown with its time, and the title bar then says *Published* and the
-version that is live. When nothing changed since the last version, the panel says so. An archived
+version that is live. When nothing changed since the last version, the panel says so. A version keeps
+the page it was published with: after an update of PowerRustCOBOL AI that improves the page, the same
+insight can be published again to get it. An archived
 insight cannot be published.
 
 **Ask for a visual in words.** Click **✦** in the toolbar, type what you want to see, such as *revenue by
@@ -23564,7 +23566,8 @@ rows only write it, and a split Viewer has the same two rows under `View2 Source
 where the page has it, with its title, in the insight's colors. The shapes stand for the kinds of
 visual, not for your figures, because the designer asks no Backend. The line under the page's name
 gives the version a running form shows, or, in red, why it would show none: an insight must be
-published once (27.4) before a form can show it. When the form runs, the Viewer:
+published once (27.4) before a form can show it. A running form never draws the draft: when it has
+no version to show, the Viewer says why in place of the page. When the form runs, the Viewer:
 
 1. reads the insight's record and resolves the version (`@n`, or the live one);
 2. checks every file of that version against its `SHA256SUMS`, then the page's own

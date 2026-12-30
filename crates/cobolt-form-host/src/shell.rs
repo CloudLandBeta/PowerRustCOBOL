@@ -2180,6 +2180,7 @@ impl eframe::App for ShellApp {
         // see-through form theme also blurs what is behind it (spec 083),
         // whether it is the shell's own or the ContentPane occupant's.
         crate::host::sync_os_blur(frame, self.host.shell_wants_os_blur());
+        crate::host::sync_title_bars(root_ui.ctx(), self.host.windows_seen());
         #[cfg(feature = "graphics")]
         crate::canvas::share_window_device(root_ui.ctx(), frame);
         // Ctrl+W — Cmd+W on macOS — asks the application's window to close,
@@ -2215,6 +2216,7 @@ impl ShellApp {
     /// One frame of the shell: everything [`eframe::App::ui`] does but the
     /// window's OS blur, so a headless run can drive it (spec 084).
     pub(crate) fn frame(&mut self, root_ui: &mut Ui) {
+        cobolt_forms::paint::set_running_form(root_ui.ctx());
         if self.start_minimized {
             self.start_minimized = false;
             root_ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));

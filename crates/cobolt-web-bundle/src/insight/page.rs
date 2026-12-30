@@ -217,9 +217,9 @@ body { margin: 0; }
 [data-kind="bar3d"] .pr-insight-body.pr-turning, [data-kind="bar3d"] .pr-insight-body.pr-turning * { cursor: grabbing !important; }
 [data-kind="bar3d"] .pr-insight-body::before {
   content: attr(data-hint); position: absolute; right: 10px; bottom: 4px; z-index: 2; font-size: 11px; color: var(--pr-iv-muted);
-  background: var(--pr-iv-card); border-radius: 6px; padding: 1px 6px; opacity: 0; transition: opacity 0.2s ease-out; pointer-events: none;
+  background: var(--pr-iv-card); border-radius: 6px; padding: 1px 6px; opacity: 0; transition: opacity 0.2s 0.25s ease-out; pointer-events: none;
 }
-[data-kind="bar3d"] .pr-insight-body:has(> svg.pr-iv-bar3d):not(.pr-turned):is(:hover, :focus-visible)::before { opacity: 0.92; }
+[data-kind="bar3d"] .pr-insight-body:has(> svg.pr-iv-bar3d):not(.pr-turned):is(:hover, :focus-visible)::before { opacity: 0.92; transition-delay: 0s; }
 /* InsightMode ReadOnly: the marks and a chip's × do nothing. */
 #pr-insight[data-mode="readonly"] .pr-insight-body [data-key] { cursor: default; }
 #pr-insight[data-mode="readonly"] [data-kind="bar3d"] .pr-insight-body [data-key] { cursor: grab; }

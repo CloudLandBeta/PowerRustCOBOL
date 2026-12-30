@@ -102,10 +102,10 @@ pub const EXPLAIN_CSS: &str = r###"
 /* Explain (§13): a button on each card, and a panel beside the page. */
 .pr-insight-why {
   position: absolute; top: 6px; right: 8px; z-index: 3; font: inherit; font-size: 12px; height: 24px; padding: 0 9px;
-  border: 0; border-radius: 999px; background: var(--pr-iv-card); color: var(--pr-iv-ink); cursor: pointer; opacity: 0; transition: opacity 0.15s;
+  border: 0; border-radius: 999px; background: var(--pr-iv-card); color: var(--pr-iv-ink); cursor: pointer; opacity: 0; transition: opacity 0.15s 0.25s;
 }
 .pr-insight-card:has(.pr-insight-mark) .pr-insight-why { right: 56px; }
-.pr-insight-card:hover .pr-insight-why, .pr-insight-why:focus-visible { opacity: 1; }
+.pr-insight-card:hover .pr-insight-why, .pr-insight-why:focus-visible { opacity: 1; transition-delay: 0s; } /* it goes late: a pointer trembling on the border does not make it blink */
 @media (hover: none) { .pr-insight-why { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .pr-insight-why { transition: none; } }
 .pr-insight-explained {

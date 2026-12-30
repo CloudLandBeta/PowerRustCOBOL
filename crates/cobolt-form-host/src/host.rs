@@ -6084,6 +6084,34 @@ pub(crate) fn sync_os_blur(frame: &eframe::Frame, want: bool) {
     }
 }
 
+/// Give the title bar of each see-through window the system's own background (macOS): a transparent window has none, and
+/// the bar showed whatever was behind the form (operator, 2026-12-29). Asked four times a second at most, and for two
+/// seconds after `changed` says something new (the windows open, a title bar put back), whether or not the form redraws.
+pub(crate) fn sync_title_bars(ctx: &egui::Context, changed: (usize, bool)) {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+    type Seen = ((usize, bool), Instant, Instant);
+    thread_local! {
+        static SEEN: Cell<Option<Seen>> = const { Cell::new(None) };
+    }
+    const EVERY: Duration = Duration::from_millis(250);
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let now = Instant::now();
+    let (since, last) = match SEEN.get() {
+        Some((what, since, last)) if what == changed => (since, Some(last)),
+        _ => (now, None),
+    };
+    if last.is_none_or(|t| now.duration_since(t) >= EVERY) {
+        cobolt_os_blur::fill_title_bars();
+        SEEN.set(Some((changed, since, now)));
+    }
+    if now.duration_since(since) < Duration::from_secs(2) {
+        ctx.request_repaint_after(EVERY);
+    }
+}
+
 /// What the host last gave the operating system for one window's arc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ArcSent {
@@ -6184,6 +6212,11 @@ impl FormHost {
         self.see_through && self.root.surface_theme.see_through()
     }
 
+    /// What [`sync_title_bars`] watches: the windows open, and whether the form's title bar is away for an effect.
+    pub(crate) fn windows_seen(&self) -> (usize, bool) {
+        (self.children.len(), self.fx_chrome_pending || self.fx_chrome_hidden_for_exit)
+    }
+
     /// The arc the host's own window is rounded with: the main form's while
     /// the form fills the window, the shell's while it draws a pane in it.
     pub(crate) fn os_window_arc(&self, ctx: &egui::Context) -> Option<cobolt_forms::paint::ContainerClip> {
@@ -6237,6 +6270,7 @@ impl eframe::App for FormHost {
     // reactive refocus in `update_children`, which this path relies on.
     fn ui(&mut self, root_ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         sync_os_blur(frame, self.wants_os_blur());
+        sync_title_bars(root_ui.ctx(), self.windows_seen());
         round_os_window(root_ui.ctx(), self.os_window_arc(root_ui.ctx()));
         #[cfg(feature = "graphics")]
         crate::canvas::share_window_device(root_ui.ctx(), frame);
@@ -6585,6 +6619,7 @@ impl FormHost {
         // is needed per frame.
         let ctx = root_ui.ctx().clone();
         let ctx = &ctx;
+        cobolt_forms::paint::set_running_form(ctx);
         // Light visuals baseline — a fresh egui context defaults to DARK mode,
         // which leaks dark widget fills (labels, text boxes) into the form and
         // breaks parity with the designer canvas. Set once.

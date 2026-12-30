@@ -31,7 +31,7 @@ fn viewer(source: &str, layout: &str) -> Control {
 /// Every text the frame painted, joined.
 fn painted(source: &str, layout: &str) -> String {
     let mut text = String::new();
-    for (words, _) in texts(viewer(source, layout)) {
+    for (words, _) in texts(viewer(source, layout), false) {
         text.push_str(&words);
         text.push('\n');
     }
@@ -43,12 +43,50 @@ fn inks_on(source: &str, layout: &str, face: &str) -> Vec<egui::Color32> {
     let mut c = viewer(source, layout);
     c.set_prop("BackgroundColor", PropValue::String(face.into()));
     c.set_prop("Transparency", PropValue::Int(0));
-    texts(c).into_iter().filter(|(words, _)| words.contains("insight") || words.contains("\"id\"")).map(|(_, ink)| ink).collect()
+    texts(c, false).into_iter().filter(|(words, _)| words.contains("insight") || words.contains("\"id\"")).map(|(_, ink)| ink).collect()
 }
 
-/// Every text the frame painted, and its first color.
-fn texts(control: Control) -> Vec<(String, egui::Color32)> {
+/// Every text a running form's Viewer paints for `source`, whose program says `last_error`.
+fn running(source: &str, last_error: &str) -> String {
+    let mut c = viewer(source, "Web");
+    c.set_prop("LastError", PropValue::String(last_error.into()));
+    texts(c, true).into_iter().map(|(words, _)| words).collect::<Vec<_>>().join("\n")
+}
+
+/// Nothing is painted where the host's web view shows the page (BUG-055), and the summary is back without it.
+#[test]
+fn the_page_on_screen_has_nothing_painted_behind_it() {
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().join("insights/sales-performance-2026");
+    let version = folder.join("versions/v0001");
+    std::fs::create_dir_all(&version).unwrap();
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights/insights/sales-performance-2026/insight.cins");
+    std::fs::copy(example, version.join("insight.cins")).unwrap();
+    let mut c = viewer("insight:sales-performance-2026", "Web");
+    c.set_prop("InsightVersion", PropValue::String("1".into()));
+    let folder_of = cobolt_forms::viewer_insight::insight_reference("insight:sales-performance-2026").unwrap().unwrap().version_folder(1);
+    assert!(project.path().join(&folder_of).join("insight.cins").is_file(), "the version's folder is {folder_of}");
+    for on_screen in [false, true] {
+        let ctx = egui::Context::default();
+        if on_screen {
+            cobolt_forms::paint::set_insight_pages_on_screen(&ctx, ["VWR-1".to_string()].into());
+        }
+        let _files = cobolt_forms::assets::thread_base(project.path());
+        let said: String = texts_in(&ctx, c.clone()).into_iter().map(|(words, _)| words + "\n").collect();
+        assert_eq!(said.contains("Sales performance 2026"), !on_screen, "{said}");
+    }
+}
+
+/// Every text the frame painted, and its first color; in a `running` form or on the designer's canvas.
+fn texts(control: Control, running: bool) -> Vec<(String, egui::Color32)> {
     let ctx = egui::Context::default();
+    if running {
+        cobolt_forms::paint::set_running_form(&ctx);
+    }
+    texts_in(&ctx, control)
+}
+
+fn texts_in(ctx: &egui::Context, control: Control) -> Vec<(String, egui::Color32)> {
     let controls = [control];
     let active = ActiveTabs::new();
     let mut text = Vec::new();
@@ -152,6 +190,17 @@ fn a_viewer_shows_the_insight_draft_by_layout_and_says_why_when_it_cannot() {
     std::fs::write(folder.join("state.toml"), state).unwrap();
     let live = painted("insight:sales-performance-2026", "Web");
     assert!(live.contains("it shows version 4 here") && !live.contains("Not published"), "{live}");
+
+    // A running form draws no draft (BUG-054): it opens the version, or says why it cannot.
+    let opening = running("insight:sales-performance-2026", "");
+    assert!(!opening.contains("Sales performance") && !opening.contains("cannot"), "{opening}");
+    let damaged = running("insight:sales-performance-2026", "version 4 of the insight is not shown: insight.wasm does not match its hash");
+    assert!(damaged.contains("cannot show its insight: version 4") && !damaged.contains("Sales performance"), "{damaged}");
+    std::fs::remove_file(folder.join("state.toml")).unwrap();
+    let unpublished = running("insight:sales-performance-2026", "the insight has no live version");
+    assert!(unpublished.contains("not published yet") && unpublished.contains("Then run the form again") && !unpublished.contains("Sales performance"), "{unpublished}");
+    let unknown = running("insight:no-such-insight", "");
+    assert!(unknown.contains("has no insight \"no-such-insight\""), "{unknown}");
     println!("Web, page 2:\n{}", web.lines().filter(|l| !l.trim().is_empty()).take(12).collect::<Vec<_>>().join("\n"));
 }
 

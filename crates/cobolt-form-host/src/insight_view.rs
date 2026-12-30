@@ -465,6 +465,8 @@ pub mod native {
         answers_tx: Sender<(u64, Result<String, String>)>,
         answers: Receiver<(u64, Result<String, String>)>,
         bounds: Option<[f64; 4]>,
+        /// The size of the window it was placed in: macOS moves a child view when the window's height changes.
+        within: egui::Vec2,
         visible: bool,
         filters: Option<String>,
         /// The question last put to the page.
@@ -526,18 +528,20 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0, wishes: Vec::new(), pointer: None })
+            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, within: egui::Vec2::ZERO, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0, wishes: Vec::new(), pointer: None })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
-        /// `zoom`), and show it unless `covered`. The rectangle is the host's: never read back.
-        pub fn place(&mut self, zoom: f32, rect: egui::Rect, covered: bool) {
+        /// `zoom`), and show it unless `covered`. The rectangle is the host's: never read back. It is placed again when
+        /// the window's size, `within`, changes.
+        pub fn place(&mut self, zoom: f32, rect: egui::Rect, within: egui::Vec2, covered: bool) {
             let z = f64::from(zoom);
             let b = [f64::from(rect.min.x) * z, f64::from(rect.min.y) * z, f64::from(rect.width()) * z, f64::from(rect.height()) * z];
-            if self.bounds != Some(b) && rect.is_positive() {
+            if (self.bounds != Some(b) || self.within != within) && rect.is_positive() {
                 let r = Rect { position: LogicalPosition::new(b[0], b[1]).into(), size: LogicalSize::new(b[2], b[3]).into() };
                 if self.webview.set_bounds(r).is_ok() {
                     self.bounds = Some(b);
+                    self.within = within;
                 }
             }
             let show = !covered && rect.is_positive();
@@ -674,6 +678,7 @@ pub mod native {
     pub(super) fn tick(views: &mut super::Views, window: &impl HasWindowHandle, ctx: &egui::Context, found: Vec<super::ViewerFound>) -> Vec<(Option<String>, super::Effect)> {
         use super::{areas_above, covered, effects_of, key_of};
         let mut out = Vec::new();
+        let mut on_screen = std::collections::BTreeSet::new();
         for slot in views.open.values_mut() {
             slot.seen = false;
         }
@@ -694,7 +699,7 @@ pub mod native {
                 Some(r) => {
                     let zoom = ctx.zoom_factor();
                     let above = areas_above(ctx, egui::LayerId::background(), cobolt_forms::render::viewer_fullscreen_area(&f.ctrl_id));
-                    slot.view.place(zoom, r, covered(r, &above));
+                    slot.view.place(zoom, r, ctx.content_rect().size(), covered(r, &above));
                 }
                 None => slot.view.hide(),
             }
@@ -750,7 +755,11 @@ pub mod native {
                     }
                 }
             }
+            if slot.seen && slot.view.visible {
+                on_screen.insert(f.ctrl_id.to_ascii_uppercase());
+            }
         }
+        cobolt_forms::paint::set_insight_pages_on_screen(ctx, on_screen);
         // A Viewer that no longer shows its insight takes its web view with it.
         views.open.retain(|key, s| {
             if !s.seen && s.saving.is_some() {

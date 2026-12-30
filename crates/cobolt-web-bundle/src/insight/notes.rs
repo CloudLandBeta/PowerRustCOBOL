@@ -322,9 +322,9 @@ pub const NOTES_CSS: &str = r###"
 .pr-insight-notes-open.pr-insight-named { border-color: currentColor; font-weight: 600; }
 .pr-insight-mark {
   position: absolute; top: 6px; right: 8px; z-index: 3; font: inherit; font-size: 12px; min-width: 26px; height: 24px; padding: 0 6px;
-  border: 0; border-radius: 999px; background: var(--pr-iv-card); color: var(--pr-iv-ink); cursor: pointer; opacity: 0; transition: opacity 0.15s;
+  border: 0; border-radius: 999px; background: var(--pr-iv-card); color: var(--pr-iv-ink); cursor: pointer; opacity: 0; transition: opacity 0.15s 0.25s;
 }
-.pr-insight-mark.pr-insight-some, .pr-insight-card:hover .pr-insight-mark, .pr-insight-mark:focus-visible { opacity: 1; }
+.pr-insight-mark.pr-insight-some, .pr-insight-card:hover .pr-insight-mark, .pr-insight-mark:focus-visible { opacity: 1; transition-delay: 0s; }
 @media (hover: none) { .pr-insight-mark { opacity: 0.6; } }
 .pr-insight-notes {
   position: fixed; inset: 0 0 0 auto; z-index: 150; width: min(380px, 100vw); box-sizing: border-box; padding: 12px 14px;

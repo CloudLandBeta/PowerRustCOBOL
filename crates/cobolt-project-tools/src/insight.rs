@@ -608,6 +608,10 @@ pub fn unchanged_since(root: &ProjectRoot, id: &str) -> Result<Option<u32>, Insi
     let dir = folder(root, id)?;
     let Ok(draft) = std::fs::read(dir.join(DRAFT)) else { return Ok(None) };
     let same = last_draft_hash(&dir, &state).is_some_and(|h| h == format!("sha256:{}", version::sha256_hex(&draft)));
+    // A version keeps the page it was published with: one that this product would make another way can be published again.
+    let bundle = dir.join(VERSIONS).join(version::folder_name(state.last_version)).join("bundle");
+    let made = |file: &str, now: String| std::fs::read(bundle.join(file)).is_ok_and(|b| b == now.as_bytes());
+    let same = same && made("index.js", cobolt_web_bundle::insight::page::index_js()) && made("insight.css", cobolt_web_bundle::insight::page::insight_css());
     Ok(same.then_some(state.last_version))
 }
 

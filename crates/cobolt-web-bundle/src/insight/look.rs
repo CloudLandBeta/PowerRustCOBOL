@@ -212,8 +212,9 @@ function prTurns(root, o) {
 }
 
 // What the pointer does over `root`: the value of the mark under it, beside it; and, while `moves()` holds, the
-// movement of the card and of the mark. A card that rises keeps the pointer it rose from under: it is let go only once
-// the pointer is outside the place it had, or it would fall and rise again at its lower edge.
+// movement of the card and of the mark. What is under the pointer is let go only once the pointer is some way outside the
+// place it has at rest: a card that rises keeps the pointer it rose from under, and a hand that trembles on a border does
+// not make it rise and fall (BUG-056).
 function prPointer(root, moves) {
   // Beside the page, not in it: a card or a pane that blurs or moves would be what "fixed" is measured from.
   for (const old of document.querySelectorAll('.pr-insight-tip')) old.remove();
@@ -223,26 +224,42 @@ function prPointer(root, moves) {
   tip.hidden = true;
   tip.style.fontFamily = getComputedStyle(root).fontFamily;
   document.body.append(tip);
-  const held = { card: null, mark: null };
-  const near = (el, e) => {
+  const held = { card: null, mark: null, told: null };
+  const last = {}; // where the pointer last was on each of them
+  // The place a card has at rest, whatever its movement makes of it now.
+  const rest = (card) => {
+    const from = card.offsetParent;
+    if (!from) return card.getBoundingClientRect();
+    const o = from.getBoundingClientRect();
+    const k = o.width / from.offsetWidth || 1;
+    const left = o.left + (from.clientLeft + card.offsetLeft - from.scrollLeft) * k;
+    const top = o.top + (from.clientTop + card.offsetTop - from.scrollTop) * k;
+    return { left, top, right: left + card.offsetWidth * k, bottom: top + card.offsetHeight * k };
+  };
+  const inside = (r, by, e) => e.clientX >= r.left - by && e.clientX <= r.right + by && e.clientY >= r.top - by && e.clientY <= r.bottom + by;
+  const near = (what, e) => {
+    const el = held[what];
     if (!el || !el.isConnected) return false;
-    const r = el.getBoundingClientRect();
-    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom + 9;
+    if (what === 'card') return inside(rest(el), 10, e) || inside(el.getBoundingClientRect(), 2, e);
+    // A line or a country is not the box around it: near where the pointer last was on it.
+    const at = last[what];
+    return Math.hypot(e.clientX - at.x, e.clientY - at.y) <= 6 || (el.localName === 'rect' && inside(el.getBoundingClientRect(), 5, e));
   };
   const hold = (what, el, e) => {
-    const now = el || (near(held[what], e) ? held[what] : null);
+    if (el) last[what] = { x: e.clientX, y: e.clientY };
+    const now = el || (near(what, e) ? held[what] : null);
     if (now === held[what]) return now;
-    held[what]?.classList.remove('pr-over');
     if (what === 'card' && held.card) for (const p of ['--pr-rx', '--pr-ry']) held.card.style.removeProperty(p);
+    if (what !== 'told') {
+      held[what]?.classList.remove('pr-over');
+      now?.classList.add('pr-over');
+    }
     held[what] = now;
-    now?.classList.add('pr-over');
     return now;
   };
   const drop = () => {
-    for (const what of ['card', 'mark']) {
-      held[what]?.classList.remove('pr-over');
-      held[what] = null;
-    }
+    for (const what of ['card', 'mark']) held[what]?.classList.remove('pr-over');
+    held.card = held.mark = held.told = null;
     tip.hidden = true;
   };
   root.addEventListener('pointerleave', drop);
@@ -258,7 +275,7 @@ function prPointer(root, moves) {
       mark.setAttribute('aria-label', title.textContent);
       title.remove();
     }
-    const text = mark?.dataset.tip || '';
+    const text = hold('told', mark?.dataset.tip ? mark : null, e)?.dataset.tip || '';
     tip.hidden = !text;
     if (text) {
       if (tip.textContent !== text) tip.textContent = text;
@@ -275,9 +292,10 @@ function prPointer(root, moves) {
     const card = hold('card', at?.closest('.pr-insight-card'), e);
     hold('mark', at?.closest('svg .pr-iv-mark'), e);
     if (card && card.dataset.hover === 'tilt') {
-      const r = card.getBoundingClientRect();
-      card.style.setProperty('--pr-ry', `${(((e.clientX - r.left) / r.width - 0.5) * 9).toFixed(2)}deg`);
-      card.style.setProperty('--pr-rx', `${((0.5 - (e.clientY - r.top) / r.height) * 9).toFixed(2)}deg`);
+      const r = rest(card);
+      const part = (at, from, to) => Math.max(0, Math.min(1, (at - from) / (to - from || 1)));
+      card.style.setProperty('--pr-ry', `${((part(e.clientX, r.left, r.right) - 0.5) * 9).toFixed(2)}deg`);
+      card.style.setProperty('--pr-rx', `${((0.5 - part(e.clientY, r.top, r.bottom)) * 9).toFixed(2)}deg`);
     }
   });
 }

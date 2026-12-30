@@ -777,6 +777,22 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     assert!(s.css("v-bar", "transform").starts_with("matrix3d"), "neon's card tilts: {}", s.css("v-bar", "transform"));
     s.shot("06-preview-pointer");
 
+    // A hand that trembles on a border does not make the card rise and fall, nor the value beside it blink (BUG-056).
+    for (what, side) in [("v-bar", "left"), ("v-bar", "top"), ("mark", "top")] {
+        let r = s.rect(&if what == "mark" { mark.clone() } else { card(what) });
+        let (x, y, dx, dy) = if side == "left" { (r[0], r[1] + r[3] / 2.0, 1.0, 0.0) } else { (r[0] + r[2] / 2.0, r[1], 0.0, 1.0) };
+        let mut to = |s: &mut Studio, by: f64| s.page.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x + dx * by, "y": y + dy * by, "button": "none", "buttons": 0})).unwrap();
+        to(&mut s, 6.0);
+        std::thread::sleep(Duration::from_millis(350));
+        s.eval("(() => { globalThis.blinks = 0; const seen = () => [document.querySelector('.canvas [data-visual=\"v-bar\"]').classList.contains('pr-over'), document.querySelectorAll('.canvas .pr-iv-mark.pr-over').length, document.querySelector('.pr-insight-tip').hidden].join(); let was = seen(); globalThis.watch = new MutationObserver(() => { const now = seen(); if (now !== was) globalThis.blinks++; was = now; }); watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] }); return true; })()");
+        for by in [1.0, -1.0, 2.0, -2.0, 1.0, -1.0, 0.0, -2.0, 1.0, -1.0, 2.0, -1.0] {
+            to(&mut s, by);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let blinks = s.eval("(() => { watch.disconnect(); return globalThis.blinks; })()").as_f64().unwrap();
+        assert!(blinks <= 1.0, "{side} of {what}: {blinks} changes while the pointer trembled on it");
+    }
+
     // Asked to reduce motion, nothing moves; everything still shows.
     s.page.call("Emulation.setEmulatedMedia", json!({"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})).unwrap();
     let moving = s.eval("(() => { const all = document.getAnimations().filter((a) => a.playState === 'running'); return all.map((a) => a.animationName || a.transitionProperty).join(' '); })()");
