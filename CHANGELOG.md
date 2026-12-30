@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.341 — 2026-12-27
+
+**Fix: when a program run from the IDE fails, its last message is always shown.**
+
+- On a busy computer, the IDE could report the failure before it had read what the program said last. A built application was then said to have "printed nothing on stderr", and a form only to have "exited with an error" (BUG-051).
+- The IDE now reads all of the program's output first. It waits two seconds at most, in case something the program started is still running.
+
 ## 2.1.340 — 2026-12-27
 
 **Fix: in Visual Insight Studio, a quick key or drag no longer undoes the one before it.**

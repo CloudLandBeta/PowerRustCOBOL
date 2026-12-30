@@ -30,6 +30,7 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::thread;
+use std::time::{Duration, Instant};
 
 use cobolt_forms::Form;
 
@@ -59,6 +60,28 @@ fn collect_rec<'a>(ctrl: &'a cobolt_forms::Control, out: &mut Vec<&'a cobolt_for
     }
 }
 
+// ── The last words of a program ───────────────────────────────────────────────
+
+/// How long an ended program's output is waited for. The threads that read it end with it, unless
+/// something the program started still holds the pipe.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// The threads that read a program's output. The program's end can be seen before they have read what it said last,
+/// so a run counts as over only when they are done too (BUG-051).
+#[derive(Default)]
+struct OutputReaders {
+    threads: Vec<thread::JoinHandle<()>>,
+    ended: Option<Instant>,
+}
+
+impl OutputReaders {
+    /// The program has ended: whether all it said has been read, or waited for long enough.
+    fn done(&mut self) -> bool {
+        let ended = *self.ended.get_or_insert_with(Instant::now);
+        self.threads.iter().all(|t| t.is_finished()) || ended.elapsed() >= LAST_WORDS
+    }
+}
+
 // ── ExternalFormRun ───────────────────────────────────────────────────────────
 
 /// A form running as a fully external `rcrun run-form` process: its own window,
@@ -79,6 +102,7 @@ pub struct ExternalFormRun {
     child_stdin: Option<Mutex<ChildStdin>>,
     stdout_rx: Receiver<String>,
     stderr_buf: Arc<Mutex<Vec<String>>>,
+    readers: OutputReaders,
     exit_status: Option<std::process::ExitStatus>,
 }
 
@@ -566,10 +590,11 @@ impl ExternalFormRun {
     ) -> Self {
         let child_stdin = child.stdin.take().map(Mutex::new);
 
+        let mut readers = OutputReaders::default();
         // stdout → line channel (drained into the Output pane each frame).
         let (out_tx, stdout_rx) = mpsc::channel::<String>();
         if let Some(stdout) = child.stdout.take() {
-            thread::spawn(move || {
+            readers.threads.push(thread::spawn(move || {
                 use std::io::BufRead;
                 let reader = std::io::BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
@@ -577,14 +602,14 @@ impl ExternalFormRun {
                         break;
                     }
                 }
-            });
+            }));
         }
 
         // stderr → buffered (surfaced in a modal if the process exits non-zero).
         let stderr_buf: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         if let Some(stderr) = child.stderr.take() {
             let buf = Arc::clone(&stderr_buf);
-            thread::spawn(move || {
+            readers.threads.push(thread::spawn(move || {
                 use std::io::BufRead;
                 let reader = std::io::BufReader::new(stderr);
                 for line in reader.lines().map_while(Result::ok) {
@@ -592,7 +617,7 @@ impl ExternalFormRun {
                         b.push(line);
                     }
                 }
-            });
+            }));
         }
 
         Self {
@@ -603,6 +628,7 @@ impl ExternalFormRun {
             child_stdin,
             stdout_rx,
             stderr_buf,
+            readers,
             exit_status: None,
         }
     }
@@ -644,16 +670,16 @@ impl ExternalFormRun {
         self.child.id()
     }
 
-    /// Poll the child: `true` while the process is alive. Caches the exit
+    /// Poll the child: `true` while the process is alive, or its last output is being read. Caches the exit
     /// status once the process ends.
     pub fn is_running(&mut self) -> bool {
         if self.exit_status.is_some() {
-            return false;
+            return !self.readers.done();
         }
         match self.child.try_wait() {
             Ok(Some(status)) => {
                 self.exit_status = Some(status);
-                false
+                !self.readers.done()
             }
             Ok(None) => true,
             Err(_) => false,
@@ -687,6 +713,8 @@ impl ExternalFormRun {
             if let Ok(status) = self.child.wait() {
                 self.exit_status = Some(status);
             }
+            // Stopped on purpose: its last words are not waited for.
+            self.readers.threads.clear();
         }
     }
 }
@@ -722,6 +750,7 @@ pub struct BuiltAppRun {
     output_rx: mpsc::Receiver<String>,
     /// stderr kept separately too, for the exit report.
     stderr_buf: Arc<Mutex<Vec<String>>>,
+    readers: OutputReaders,
     exit_status: Option<std::process::ExitStatus>,
 }
 
@@ -740,22 +769,23 @@ impl BuiltAppRun {
             .stderr(Stdio::piped())
             .spawn()?;
 
+        let mut readers = OutputReaders::default();
         let (tx, output_rx) = mpsc::channel::<String>();
         if let Some(stdout) = child.stdout.take() {
             let tx = tx.clone();
-            thread::spawn(move || {
+            readers.threads.push(thread::spawn(move || {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
                     if tx.send(line).is_err() {
                         break;
                     }
                 }
-            });
+            }));
         }
         let stderr_buf: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         if let Some(stderr) = child.stderr.take() {
             let buf = Arc::clone(&stderr_buf);
-            thread::spawn(move || {
+            readers.threads.push(thread::spawn(move || {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
                     if let Ok(mut b) = buf.lock() {
@@ -765,7 +795,7 @@ impl BuiltAppRun {
                         break;
                     }
                 }
-            });
+            }));
         }
 
         let name = binary
@@ -778,6 +808,7 @@ impl BuiltAppRun {
             child,
             output_rx,
             stderr_buf,
+            readers,
             exit_status: None,
         })
     }
@@ -792,15 +823,15 @@ impl BuiltAppRun {
         self.output_rx.try_iter().collect()
     }
 
-    /// `true` while the process is alive; caches the exit status once it ends.
+    /// `true` while the process is alive, or its last output is being read; caches the exit status once it ends.
     pub fn is_running(&mut self) -> bool {
         if self.exit_status.is_some() {
-            return false;
+            return !self.readers.done();
         }
         match self.child.try_wait() {
             Ok(Some(status)) => {
                 self.exit_status = Some(status);
-                false
+                !self.readers.done()
             }
             Ok(None) => true,
             Err(_) => false,
@@ -853,6 +884,8 @@ impl BuiltAppRun {
             if let Ok(status) = self.child.wait() {
                 self.exit_status = Some(status);
             }
+            // Stopped on purpose: its last words are not waited for.
+            self.readers.threads.clear();
         }
     }
 }
@@ -1128,8 +1161,18 @@ mod agent_provider_tests {
 
 #[cfg(test)]
 mod built_app_run_tests {
-    use super::BuiltAppRun;
-    use std::path::PathBuf;
+    use super::*;
+
+    #[cfg(unix)]
+    fn wait_until(mut over: impl FnMut() -> bool) {
+        for _ in 0..2000 {
+            if over() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never over");
+    }
 
     fn wait_exit(run: &mut BuiltAppRun) {
         for _ in 0..200 {
@@ -1191,6 +1234,49 @@ mod built_app_run_tests {
         .expect("spawn true");
         wait_exit(&mut run);
         assert!(run.exit_error().is_none());
+    }
+
+    /// BUG-051: the program's end is seen before what it said last has been read. Here the words come 0.3 s after the
+    /// end, from something the script started: both kinds of run still report them.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_program_is_reported_with_its_last_words() {
+        let sh = |script: &str| {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            c.spawn().expect("spawn sh")
+        };
+        let late = "(sleep 0.3; echo late-out; echo late-err 1>&2) & exit 3";
+        let mut form = ExternalFormRun::from_child(sh(late), PathBuf::from("form.cfrm"), "FORM".into(), false);
+        wait_until(|| !form.is_running());
+        assert_eq!(form.take_exit_error().as_deref(), Some("late-err"));
+        assert_eq!(form.drain_output(), ["late-out"]);
+
+        let dir = std::env::temp_dir().join(format!("prc-late-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = |name: &str, script: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            BuiltAppRun::spawn(&path, PathBuf::from("form.cfrm"), vec![]).expect("spawn the script")
+        };
+        let mut built = program("late.sh", late);
+        wait_until(|| !built.is_running());
+        assert_eq!(built.exit_error().as_deref(), Some("exit 3\nlate-err"));
+
+        // What a program started may keep the pipe for as long as it likes: the end is reported all the same.
+        let mut left = program("left.sh", "echo said 1>&2\nsleep 20 &\nexit 4");
+        let from = Instant::now();
+        wait_until(|| !left.is_running());
+        assert!(from.elapsed() < Duration::from_secs(15), "the end waited for what the program left running");
+        assert_eq!(left.exit_error().as_deref(), Some("exit 4\nsaid"));
+
+        // Stop does not wait.
+        let mut stopped = program("stopped.sh", "sleep 20 &\nsleep 20");
+        stopped.stop();
+        assert!(!stopped.is_running());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
