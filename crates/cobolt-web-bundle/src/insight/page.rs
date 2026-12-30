@@ -286,6 +286,17 @@ body { margin: 0; }
 .pr-bd-constellation svg.pr-bd-3 { animation-delay: 0s, -1.7s; }
 .pr-bd-constellation svg.pr-bd-4 { animation-delay: 0s, -3.4s; }
 @keyframes pr-twinkle { 50% { opacity: 0.3; } }
+/* Each star is on a line as wide as its place, which moves by its own width; a comet's line leans. */
+.pr-bd-stars i, .pr-bd-stars b { position: absolute; left: 0; width: 100%; height: 0; --pr-one: calc(var(--pr-turn) * var(--pr-turns)); animation: pr-fly var(--pr-one) linear calc(var(--pr-one) * var(--pr-from) * -1) infinite; will-change: transform; }
+.pr-bd-stars i { transform: translateX(calc(var(--pr-from) * 100%)); }
+.pr-bd-stars i::before { content: ""; position: absolute; width: calc(var(--pr-size) * 1.25px); height: calc(var(--pr-size) * 1.25px); border-radius: 50%; background: currentColor; }
+.pr-bd-stars .pr-bd-glow::before { box-shadow: 0 0 calc(4px + var(--pr-size) * 2px) calc(var(--pr-size) * 0.8px) currentColor; }
+.pr-bd-stars b { --pr-tilt: 8deg; opacity: 0; transform-origin: 0 0; animation-name: pr-comet; }
+.pr-bd-stars .pr-bd-up { --pr-tilt: -6deg; }
+.pr-bd-stars b::before { content: ""; position: absolute; right: 100%; top: -1px; width: 170px; height: 2px; border-radius: 2px; background: linear-gradient(to right, transparent, currentColor); }
+.pr-bd-stars b::after { content: ""; position: absolute; left: -3px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px 3px currentColor; }
+@keyframes pr-fly { from { transform: translateX(-2%); } to { transform: translateX(102%); } }
+@keyframes pr-comet { 0% { opacity: 1; transform: rotate(var(--pr-tilt)) translateX(-2%); } 9% { opacity: 1; transform: rotate(var(--pr-tilt)) translateX(130%); } 9.1%, 100% { opacity: 0; transform: rotate(var(--pr-tilt)) translateX(130%); } }
 
 /* The table visual. */
 .pr-iv-text { font-size: 14px; line-height: 1.55; color: var(--pr-iv-ink); overflow-wrap: anywhere; }
@@ -359,7 +370,7 @@ body { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .pr-iv-mark, .pr-insight-toast, .pr-insight-card { transition: none; }
-  .pr-insight-card, .pr-iv-backdrop svg, .pr-iv-backdrop svg * { animation: none !important; }
+  .pr-insight-card, .pr-iv-backdrop svg, .pr-iv-backdrop svg *, .pr-bd-stars i, .pr-bd-stars b { animation: none !important; }
   .pr-insight-card.pr-over, .pr-iv-mark.pr-over { transform: none !important; }
   .pr-insight-card:has(> .pr-insight-busy)::after { animation: pr-wait 2s ease-in-out infinite; }
 }

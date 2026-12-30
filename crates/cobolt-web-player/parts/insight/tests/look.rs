@@ -151,3 +151,36 @@ fn a_reader_changes_the_theme_when_the_insight_allows_it() {
     p.wear(None).unwrap();
     assert_eq!(look(&p), designed);
 }
+
+/// Passing stars (operator, 2026-12-29): each at its own speed, the biggest four times a dot, some with a glow, and comets.
+#[test]
+fn passing_stars_differ_in_speed_and_size_and_are_as_many_as_asked() {
+    let html = |n: Option<u32>| {
+        let p = player(|i| {
+            i.theme.look = Some("glass".into());
+            i.pages[0].visuals[0].style = Some(style(json!({"backdrop": {"anim": "stars", "colors": ["#ffffff", "#4cc9f0"], "seconds": 12.0, "strength": 0.9, "stars": n}})));
+        });
+        let s = p.skeleton("", FormFactor::Desktop).unwrap();
+        let b = s["cards"].as_array().unwrap().iter().find(|c| c["visual"] == "v-kpi-rev").unwrap()["look"]["backdrop"].clone();
+        assert_eq!((&b["seconds"], &b["strength"]), (&json!(12.0), &json!(0.9)));
+        b["html"].as_str().unwrap().to_string()
+    };
+    if let Ok(to) = std::env::var("PRC_LOOK_STARS") {
+        std::fs::write(to, html(Some(90))).unwrap();
+    }
+    for n in [None, Some(5), Some(200)] {
+        let h = html(n);
+        assert!(h.contains("pr-bd-stars") && !h.contains("style="), "the page's CSP drops a style attribute: {h}");
+        let stars: Vec<Vec<f64>> = h.split("<i").skip(1).map(|t| t.split("data-fly=\"").nth(1).unwrap().split(' ').take(4).map(|v| v.parse().unwrap()).collect()).collect();
+        assert_eq!(stars.len(), n.unwrap_or(60) as usize);
+        let mut turns: Vec<String> = stars.iter().map(|s| s[2].to_string()).collect();
+        turns.sort();
+        turns.dedup();
+        assert_eq!(turns.len(), stars.len(), "each at its own speed");
+        assert!(stars.iter().all(|s| (0.0..=100.0).contains(&s[0]) && (1.0..=4.0).contains(&s[1]) && s[2] > 0.3 && (0.0..=1.0).contains(&s[3])), "{stars:?}");
+        if stars.len() > 50 {
+            assert!(stars.iter().any(|s| s[1] < 1.05) && stars.iter().any(|s| s[1] > 3.4), "from a dot to near four times one");
+        }
+        assert!(h.contains("pr-bd-glow") && h.matches("<b ").count() == 2, "{h}");
+    }
+}

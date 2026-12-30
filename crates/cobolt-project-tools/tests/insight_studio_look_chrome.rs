@@ -668,6 +668,19 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     assert_eq!(s.css("v-table", "backdrop-filter"), "blur(16px)");
     assert_eq!(s.css("v-bar", "border-radius"), "12px", "the one with a theme of its own keeps it");
 
+    // Passing stars: as many as asked, each with its own speed, all to the right, set through the page's strict CSP.
+    let pick_stars = |what: &str, v: &str| format!("(() => {{ const e = document.querySelector('.page-look [data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()");
+    s.eval(&pick_stars("canvas.anim", "stars"));
+    s.wait("document.querySelectorAll('.canvas .pr-insight-page > .pr-bd-stars i').length === 60", "no stars behind the page");
+    s.eval(&pick_stars("canvas.stars", "100"));
+    s.wait("document.querySelectorAll('.canvas .pr-insight-page > .pr-bd-stars i').length === 100", "the number of stars did not change");
+    s.eval(&pick_stars("canvas.speed", "2"));
+    s.kept("theme", "the stars were not kept", |t| t["canvas"]["anim"] == "stars" && t["canvas"]["stars"] == 100 && t["canvas"]["seconds"] == 12.0);
+    s.wait("getComputedStyle(document.querySelector('.canvas .pr-insight-page > .pr-bd-stars')).getPropertyValue('--pr-turn') === '12s'", "they are not faster");
+    let flight = "(() => { const e = [...document.querySelectorAll('.canvas .pr-insight-page > .pr-bd-stars i')]; const turns = new Set(e.map((i) => getComputedStyle(i).animationDuration)); const place = (i, at) => { const a = i.getAnimations()[0]; a.pause(); const c = a.effect.getComputedTiming(); a.currentTime = c.delay + c.duration * (3 + at); return i.getBoundingClientRect().left; }; const right = e.every((i) => place(i, 0.2) < place(i, 0.7)); e.forEach((i) => i.getAnimations()[0].play()); const wide = e.map((i) => parseFloat(getComputedStyle(i, '::before').width)); return [turns.size, right, Math.max(...wide) / Math.min(...wide) <= 4.01, document.querySelectorAll('.canvas .pr-bd-stars b').length]; })()";
+    assert_eq!(s.eval(flight), json!([100, true, true, 2]), "speeds, to the right, at most four times a dot, comets");
+    s.shot("02-stars");
+
     // A vector image behind the page (spec 117 M11): a pattern, then a file, cleaned, that the browser does draw.
     let drawn = "(async () => { const url = getComputedStyle(document.querySelector('.canvas .pr-insight-page')).backgroundImage.match(/url\\(\"(data:image\\/svg.*?)\"\\)/); if (!url) return 'no image'; const i = new Image(); i.src = url[1]; await i.decode().catch(() => {}); return `${i.naturalWidth}x${i.naturalHeight}`; })()";
     let pick = |what: &str, v: &str| format!("(() => {{ const e = document.querySelector('.page-look select[data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()");

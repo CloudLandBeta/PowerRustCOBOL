@@ -179,11 +179,17 @@ impl Pane<'_> {
 
     fn backdrop(&mut self, prefix: &str, b: Option<&Backdrop>, own_colors: bool) {
         let shown = b.filter(|b| b.strength > 0.0);
-        let kinds = [("none", "none"), ("aurora", "aurora"), ("waves", "waves"), ("constellation", "constellation"), ("drift", "drift")];
+        let kinds = [("none", "none"), ("aurora", "aurora"), ("waves", "waves"), ("constellation", "constellation"), ("drift", "drift"), ("stars", "stars")];
         self.choice(&format!("{prefix}.anim"), "backdrop", &kinds, shown.map_or("none", |b| b.anim.name()));
         let Some(b) = shown else { return };
         self.range(&format!("{prefix}.strength"), "strength", b.strength, 0.05, 1.0, 0.01, "%");
-        self.range(&format!("{prefix}.seconds"), "seconds", b.seconds, 4.0, 120.0, 1.0, " s");
+        if b.anim == Anim::Stars {
+            let (few, many) = Backdrop::STARS_RANGE;
+            self.range(&format!("{prefix}.speed"), "speed", USUAL_TURN / b.seconds, 0.2, 6.0, 0.1, "%");
+            self.range(&format!("{prefix}.stars"), "star_count", b.stars.unwrap_or(Backdrop::STARS).into(), few.into(), many.into(), 5.0, "");
+        } else {
+            self.range(&format!("{prefix}.seconds"), "seconds", b.seconds, 4.0, 120.0, 1.0, " s");
+        }
         self.color_list(&format!("{prefix}.colors"), "colors", &look::backdrop_colors(b, &[]), own_colors);
     }
 }
@@ -479,6 +485,14 @@ fn start_of(top: &str, shown: &Style, scheme: cobolt_insight::model::Scheme) -> 
     }
 }
 
+/// One turn at a speed of 100 %, in seconds. The file holds the turn; a control for stars shows how fast they are.
+const USUAL_TURN: f64 = 24.0;
+
+/// The strength an animation starts with after `was`: stars need more of it than what covers the page.
+fn strength_after(was: Option<Anim>, now: Anim, strength: f64) -> f64 {
+    if (was == Some(Anim::Stars)) == (now == Anim::Stars) { strength } else { Backdrop::new(now).strength }
+}
+
 /// A control's text as the file holds it: numbers and yes or no by the setting's name.
 fn typed(path: &[&str], value: &str) -> Result<Value, String> {
     let leaf = path.last().copied().unwrap_or_default();
@@ -486,6 +500,7 @@ fn typed(path: &[&str], value: &str) -> Result<Value, String> {
         || (path.len() > 1 && path[path.len() - 2] == "center");
     Ok(match leaf {
         "stagger" => json!(value == "true"),
+        "stars" => json!(value.trim().parse::<u32>().map_err(|_| format!("{value} is not a number of stars"))?),
         _ if number => json!(value.trim().parse::<f64>().map_err(|_| format!("{value} is not a number"))?),
         _ => json!(value),
     })
@@ -593,6 +608,10 @@ fn restyle(theme: &Theme, own: Option<&Style>, scheme: cobolt_insight::model::Sc
         if anim && v[top]["strength"].as_f64() == Some(0.0) {
             v[top] = start_of(top, &shown, scheme);
         }
+        if let (true, Some(now)) = (anim, Anim::from_name(value)) {
+            let was = v[top]["anim"].as_str().and_then(Anim::from_name);
+            v[top]["strength"] = json!(strength_after(was, now, v[top]["strength"].as_f64().unwrap_or_default()));
+        }
         if path.ends_with(&["colors"]) || (path.len() == 3 && path[1] == "colors") {
             backdrop_colors(&mut v[top], shown.backdrop.as_ref(), path.len() == 2);
         }
@@ -638,7 +657,11 @@ fn repaint(theme: &Theme, what: &str, value: &str) -> Result<Canvas, String> {
     let Some(path) = full.get(1..).filter(|p| !p.is_empty()) else { return Ok(Canvas { image, ..Canvas::default() }) };
     let mut c = look::canvas(theme);
     if path == ["anim"] {
+        let was = look::canvas_backdrop(&c).map(|b| b.anim);
         c.anim = Anim::from_name(value);
+        if let (Some(now), Some(s)) = (c.anim, c.strength) {
+            c.strength = Some(strength_after(was, now, s));
+        }
         c.kind = if c.anim.is_some() { CanvasKind::Anim } else { CanvasKind::Color };
     } else if path == ["picture"] {
         c.kind = if value == "none" { CanvasKind::Color } else { CanvasKind::Image };
@@ -702,6 +725,16 @@ pub fn change(doc: &Doc, ids: &[&str], what: &str, value: &str, t: &Texts) -> Re
         return Err(why.clone());
     }
     let theme = &doc.insight.theme;
+    // The file holds how long a star takes, not how fast it is.
+    let turn;
+    let (what, value) = match what.strip_suffix(".speed") {
+        Some(top) => {
+            let speed = value.trim().parse::<f64>().ok().filter(|v| *v > 0.0).ok_or_else(|| format!("{value} is not a speed"))?;
+            turn = (format!("{top}.seconds"), n((USUAL_TURN / speed * 10.0).round() / 10.0));
+            (turn.0.as_str(), turn.1.as_str())
+        }
+        None => (what, value),
+    };
     if what == "theme" {
         if let Some(why) = look::unknown(theme, Some(value).filter(|v| !v.is_empty())) {
             return Err(why);

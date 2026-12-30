@@ -396,19 +396,21 @@ fn shadow(v: &str) -> Result<(Option<Shadow>, Option<Glow>), String> {
     }
 }
 
-/// `name 30s 0.4 #color #color`: a background animation.
+/// `name 30s 0.4 #color #color`: a background animation. `stars` also takes how many there are: `stars 24s 0.8 90`.
 fn animation(v: &str) -> Result<Backdrop, String> {
     let w = words(v);
     let name = w.first().copied().unwrap_or_default();
     if name == "none" {
         return Ok(Backdrop { strength: 0.0, ..Backdrop::new(Anim::Aurora) });
     }
-    let mut b = Backdrop::new(Anim::from_name(name).ok_or_else(|| format!("\"{name}\" is not a background animation: aurora, waves, constellation, drift, none"))?);
+    let mut b = Backdrop::new(Anim::from_name(name).ok_or_else(|| format!("\"{name}\" is not a background animation: aurora, waves, constellation, drift, stars, none"))?);
     for x in &w[1..] {
         if let Some(t) = ms(x) {
             b.seconds = t / 1000.0;
         } else if let Ok(p) = part(x) {
             b.strength = p;
+        } else if let (Anim::Stars, Ok(n)) = (b.anim, x.parse()) {
+            b.stars = Some(n);
         } else {
             b.colors.push(color_of(x)?.0);
         }
@@ -566,7 +568,7 @@ fn set(look: &mut Look, on: On, name: &str, v: &str) -> Result<(), String> {
             let b = animation(v)?;
             let c = &mut look.canvas;
             c.kind = if b.strength > 0.0 { CanvasKind::Anim } else { CanvasKind::Color };
-            (c.anim, c.colors, c.seconds, c.strength) = (Some(b.anim), b.colors, Some(b.seconds), Some(b.strength));
+            (c.anim, c.colors, c.seconds, c.strength, c.stars) = (Some(b.anim), b.colors, Some(b.seconds), Some(b.strength), b.stars);
         }
         (On::Visual, _) => return Err(format!("{name} is not a property a theme gives .visual ({VISUAL})")),
         (On::Mark, _) => return Err(format!("{name} is not a property a theme gives .mark ({MARK})")),
@@ -606,6 +608,9 @@ fn animation_css(b: &Backdrop) -> String {
         return "none".into();
     }
     let mut out = format!("{} {}s {}", b.anim.name(), num(b.seconds), num(b.strength));
+    if let Some(n) = b.stars.filter(|_| b.anim == Anim::Stars) {
+        out.push_str(&format!(" {n}"));
+    }
     for c in &b.colors {
         out.push(' ');
         out.push_str(c.as_str());

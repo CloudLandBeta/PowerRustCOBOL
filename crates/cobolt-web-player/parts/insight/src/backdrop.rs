@@ -4,10 +4,10 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The background animations (spec 117 §4.4, spec 125 R7): aurora, waves, constellation and drift, behind the page or
-//! behind one card.
+//! The background animations (spec 117 §4.4, spec 125 R7): aurora, waves, constellation, drift and stars, behind the
+//! page or behind one card.
 //!
-//! Each is a small inline SVG that `insight.css` moves with transforms and opacity only, which a browser composites
+//! Each is a small inline SVG, or an element for each star, that `insight.css` moves with transforms and opacity only, which a browser composites
 //! without drawing the page again. The host sets the turn's length as `--pr-turn`; the movement stops when the
 //! viewer's system asks to reduce motion, and the picture stays. No randomness: the same insight is the same picture.
 
@@ -27,6 +27,7 @@ pub fn draw(b: Option<&Backdrop>, series: &[Color], id: &str) -> Value {
         Anim::Drift => blobs(&colors, &id, &[(0.0, 50.0, 80.0), (100.0, 50.0, 80.0), (50.0, 0.0, 60.0)]),
         Anim::Waves => waves(&colors),
         Anim::Constellation => constellation(&colors, &id),
+        Anim::Stars => stars(&colors, b.stars.unwrap_or(Backdrop::STARS)),
     };
     let html = format!("<div class=\"pr-iv-backdrop pr-bd-{}\" aria-hidden=\"true\">{picture}</div>", b.anim.name());
     json!({ "html": html, "seconds": b.seconds, "strength": b.strength })
@@ -60,6 +61,33 @@ fn waves(colors: &[Color]) -> String {
         }
         let c = &colors[i as usize % colors.len()];
         let _ = write!(out, "<svg class=\"pr-bd-{}\" viewBox=\"0 0 200 100\" preserveAspectRatio=\"none\"><path d=\"{d} L200 100 L0 100 Z\" fill=\"{c}\" fill-opacity=\"0.55\"/></svg>", i + 1);
+    }
+    out
+}
+
+/// Stars that pass from left to right, each at its own speed, and two comets that cross now and then. Each is an element
+/// as wide as its place, so that a move by its own width is one across; `data-fly` is what the host sets on it (no style
+/// attribute: the page's CSP): how far down in %, its size, how many turns it takes to cross, how much of the way it has
+/// done when the page opens, and its color. The biggest star is four times the smallest, which is a dot; the bigger, the
+/// nearer, and so the faster.
+fn stars(colors: &[Color], n: u32) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let k = f64::from(i);
+        let near = ((k * 0.445_042 + 0.07) % 1.0).powi(3);
+        let turns = 1.55 - 0.65 * near - 0.5 * ((k * 0.618_034) % 1.0);
+        let _ = write!(
+            out,
+            "<i{} data-fly=\"{} {} {turns:.5} {} {}\"></i>",
+            if i % 5 == 2 { " class=\"pr-bd-glow\"" } else { "" },
+            num(((k * 0.754_878 + 0.13) % 1.0) * 100.0),
+            num(1.0 + 3.0 * near),
+            num((k * 0.569_84 + 0.21) % 1.0),
+            colors[i as usize % colors.len()]
+        );
+    }
+    for (class, y, turns, from, c) in [("pr-bd-down", 12, 1.7, 0.88, 0), ("pr-bd-up", 78, 2.9, 0.42, 1)] {
+        let _ = write!(out, "<b class=\"{class}\" data-fly=\"{y} 1 {turns} {from} {}\"></b>", colors[c % colors.len()]);
     }
     out
 }

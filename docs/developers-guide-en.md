@@ -23113,7 +23113,7 @@ ink that reads best on it.
 | **Bars, lines and slices** | The series' colors, a gradient for each series, opacity and round corners. |
 | **Shadow and glow** | A drop shadow and a glow, for the card and for the bars, lines and slices. |
 | **Movement** | What a card, and a bar or slice, does under the pointer; how a visual comes in, at what pace and for how long; one value after another; and a slow float or pulse while it is on screen. **Play** shows the entrance. |
-| **Background animation** | Aurora, waves, constellation or drift behind the visual, with its colors, speed and strength. Under **Page**, **Page background** sets the one behind the whole page. |
+| **Background animation** | Aurora, waves, constellation, drift or passing stars behind the visual, with its colors, speed and strength. Stars pass from left to right, each at its own speed and between a dot and four times that size, some with a glow, and a comet crosses now and then; you choose how many there are, from 5 to 200. Under **Page**, **Page background** sets the one behind the whole page. |
 | **Vector image** | Under **Page** only, in **Page background**: a picture behind the whole page, over its color and gradients. Choose Contours, Blueprint grid or Isometric, or an `.svg` file of yours; then how it fits (fill the page, show it whole, repeat) and its opacity. It takes the place of the page's animation. |
 | **Position** | Off the grid, for the form factor shown: the distance from the left and the width in percent of the page, the distance from the top and the height in pixels, and what is in front of what. |
 
@@ -23172,6 +23172,10 @@ insight, under its name, and any visual can wear it:
 | `.visual:hover` | the card under the pointer | `transform`: `translateY` lifts it, `scale` grows it, `perspective` tilts it |
 | `.mark` | bars, lines and slices | `fill`, `fill-opacity`, `opacity`, `rx`, `border-radius`, `filter` |
 | `.mark:hover` | one of them under the pointer | `transform`, `filter: brightness(…)` |
+
+`--animation` is the animation's name (`aurora`, `waves`, `constellation`, `drift`, `stars` or `none`), one
+turn in seconds, its strength from 0 to 1, and its colors. `stars` also takes how many there are:
+`--animation: stars 24s 0.85 90 #ffffff #4cc9f0;`.
 
 `currentColor` in `.mark` is the series' own color. Anything else, such as `position` or a `url(…)`, is
 refused with its line: a theme sets how a visual looks, and brings nothing in from another site. It

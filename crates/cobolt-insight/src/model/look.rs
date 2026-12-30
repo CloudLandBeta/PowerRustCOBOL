@@ -153,6 +153,9 @@ pub struct Backdrop {
     /// Its opacity; 0 is no animation.
     #[serde(default = "faint")]
     pub strength: f64,
+    /// How many stars pass, when `anim` is `stars`; unset is [`Backdrop::STARS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars: Option<u32>,
 }
 
 fn turn() -> f64 {
@@ -163,8 +166,13 @@ fn faint() -> f64 {
 }
 
 impl Backdrop {
+    /// How many stars pass when nothing says, and the fewest and the most there may be.
+    pub const STARS: u32 = 60;
+    pub const STARS_RANGE: (u32, u32) = (5, 200);
+
+    /// Stars are small and are seen only when they are bright; the others cover the whole page and are faint.
     pub fn new(anim: Anim) -> Backdrop {
-        Backdrop { anim, colors: Vec::new(), seconds: turn(), strength: faint() }
+        Backdrop { anim, colors: Vec::new(), seconds: turn(), strength: if anim == Anim::Stars { 0.85 } else { faint() }, stars: None }
     }
 }
 

@@ -1,5 +1,15 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.346 — 2026-12-29
+
+**New: passing stars, a background animation for insights.**
+
+- **Background animation** has *Passing stars*, for the page and for one visual. Stars cross from left to right, each at its own speed. The smallest is a dot and the biggest four times that. Some have a glow, and a comet crosses now and then.
+- Two sliders set their **Speed** and the **Number of stars**, from 5 to 200. Their colors and strength are set as for the other animations.
+- In a theme's CSS: `--animation: stars 24s 0.85 90 #ffffff #4cc9f0;`, where 90 is the number of stars.
+- On a system that asks to reduce motion the stars stay still and no comet crosses.
+- An insight that uses it opens in this version and later ones only.
+
 ## 2.1.345 — 2026-12-29
 
 **Fix: in full screen on macOS the Viewer's toolbar comes below the window's title bar, and the Studio's panels are drawn once.**

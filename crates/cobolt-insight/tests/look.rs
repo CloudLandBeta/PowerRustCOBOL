@@ -163,3 +163,13 @@ fn a_reader_looks_at_the_insight_in_another_theme_and_back() {
     dress.wear(&mut seen.theme, &mut seen.pages, None).unwrap();
     assert_eq!(seen, designed);
 }
+
+#[test]
+fn a_theme_says_how_many_stars_pass() {
+    let text = ".canvas {\n  --animation: stars 12s 0.9 120 #ffffff;\n}\n";
+    let l = look::css::read(text).unwrap();
+    assert_eq!((l.canvas.stars, l.canvas.seconds, l.canvas.colors.len()), (Some(120), Some(12.0), 1));
+    assert_eq!(look::css::write(&l), text);
+    assert!(look::css::read(".canvas { --animation: aurora 12s 0.9 120; }").is_err(), "only stars are counted");
+    assert_eq!(look::css_problems(".canvas { --animation: stars 12s 0.9 900; }").len(), 1);
+}

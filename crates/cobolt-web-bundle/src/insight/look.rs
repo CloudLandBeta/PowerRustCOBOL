@@ -23,6 +23,15 @@ function prBackdrop(el, b) {
   const d = el.firstElementChild;
   d.style.setProperty('--pr-turn', `${b.seconds}s`);
   d.style.opacity = String(b.strength);
+  // The stars: each one's height, size, speed, start and color.
+  for (const e of d.querySelectorAll('[data-fly]')) {
+    const [down, size, turns, from, ink] = e.dataset.fly.split(' ');
+    e.style.top = `${down}%`;
+    e.style.color = ink;
+    e.style.setProperty('--pr-size', size);
+    e.style.setProperty('--pr-turns', turns);
+    e.style.setProperty('--pr-from', from);
+  }
 }
 
 // The page: its columns, its background and what moves behind it, and room for the cards that are off the grid.

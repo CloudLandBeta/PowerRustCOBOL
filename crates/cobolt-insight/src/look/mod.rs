@@ -21,7 +21,7 @@ pub mod css;
 pub mod svg;
 
 use crate::contrast::{blend, hex, luminance, Rgb, DEFAULT_CARD};
-use crate::model::insight::{Canvas, CanvasImage, CanvasKind, Theme};
+use crate::model::insight::{Anim, Canvas, CanvasImage, CanvasKind, Theme};
 use crate::model::{Backdrop, Border, Color, Glow, Gradient, GradientKind, Page, Shadow, StopColor, Style};
 
 /// A theme, read: how visuals look, and the page behind them.
@@ -179,7 +179,7 @@ pub fn canvas(theme: &Theme) -> Canvas {
 pub fn canvas_backdrop(c: &Canvas) -> Option<Backdrop> {
     let anim = c.anim.filter(|_| c.kind == CanvasKind::Anim)?;
     let d = Backdrop::new(anim);
-    Some(Backdrop { anim, colors: c.colors.clone(), seconds: c.seconds.unwrap_or(d.seconds), strength: c.strength.unwrap_or(d.strength) }).filter(|b| b.strength > 0.0)
+    Some(Backdrop { anim, colors: c.colors.clone(), seconds: c.seconds.unwrap_or(d.seconds), strength: c.strength.unwrap_or(d.strength), stars: c.stars }).filter(|b| b.strength > 0.0)
 }
 
 /// The vector image of the page `c`, when that is what it shows.
@@ -253,7 +253,8 @@ impl Ground {
 
     /// An animation passes over the ground, or does not.
     fn animated(self, b: Option<&Backdrop>, series: &[Color]) -> Ground {
-        let Some(b) = b.filter(|b| b.strength > 0.0) else { return self };
+        // A star is a dot or little more: it passes a letter without hiding it.
+        let Some(b) = b.filter(|b| b.strength > 0.0 && b.anim != Anim::Stars) else { return self };
         let mut paints: Vec<(Rgb, f64)> = backdrop_colors(b, series).iter().map(|c| (rgb(c), b.strength)).collect();
         paints.push((self.color, 0.0));
         self.under(&paints)
@@ -398,7 +399,9 @@ fn effect_problems(out: &mut Vec<(String, String)>, at: [&str; 2], shadow: Optio
     }
 }
 
-fn backdrop_problems(out: &mut Vec<(String, String)>, at: &str, seconds: Option<f64>, strength: Option<f64>) {
+fn backdrop_problems(out: &mut Vec<(String, String)>, at: &str, seconds: Option<f64>, strength: Option<f64>, stars: Option<u32>) {
+    let (few, many) = Backdrop::STARS_RANGE;
+    within(out, &format!("{at}.stars"), stars.map(f64::from), few.into(), many.into());
     within(out, &format!("{at}.seconds"), seconds, 2.0, 600.0);
     within(out, &format!("{at}.strength"), strength, 0.0, 1.0);
 }
@@ -419,7 +422,7 @@ pub fn style_problems(s: &Style) -> Vec<(String, String)> {
     effect_problems(&mut out, ["shadow", "glow"], s.shadow.as_ref(), s.glow.as_ref());
     effect_problems(&mut out, ["markShadow", "markGlow"], s.mark_shadow.as_ref(), s.mark_glow.as_ref());
     if let Some(b) = &s.backdrop {
-        backdrop_problems(&mut out, "backdrop", Some(b.seconds), Some(b.strength));
+        backdrop_problems(&mut out, "backdrop", Some(b.seconds), Some(b.strength), b.stars);
     }
     out
 }
@@ -438,7 +441,7 @@ pub fn css_problems(text: &str) -> Vec<String> {
 
 fn canvas_problems(out: &mut Vec<(String, String)>, c: &Canvas) {
     gradient_problems(out, "canvas.layers", &c.layers, false);
-    backdrop_problems(out, "canvas", c.seconds, c.strength);
+    backdrop_problems(out, "canvas", c.seconds, c.strength, c.stars);
 }
 
 /// Every problem of the insight's theme (spec 125 R8), by its path under `theme`.

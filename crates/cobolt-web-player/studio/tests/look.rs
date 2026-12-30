@@ -87,7 +87,7 @@ fn every_control_changes_what_it_shows() {
     let mut tried = 0;
     for look in ["", "glass", "neon", "paper"] {
         let doc = set(&example(), &[A], "theme", look);
-        let doc = if look == "neon" { set(&set(&doc, &[A], "backdrop.anim", "waves"), &[A], "shadow", "on") } else { doc };
+        let doc = if look == "neon" { set(&set(&doc, &[A], "backdrop.anim", "waves"), &[A], "shadow", "on") } else if look == "paper" { set(&doc, &[A], "backdrop.anim", "stars") } else { doc };
         for ids in [vec![A], vec![]] {
             let html = if ids.is_empty() { page_pane(&request(&doc, json!({}))) } else { look_pane(&request(&doc, json!({"visuals": ids}))) }.unwrap();
             assert!(!html.contains("style="), "the CSP drops a style attribute");
@@ -269,4 +269,26 @@ fn the_page_takes_a_pattern_or_an_svg_file_cleaned() {
         let e = look_change(&request(&d, json!({"visuals": [], "what": "canvas.file", "value": value}))).unwrap_err();
         assert!(e.contains(says), "{e}");
     }
+}
+
+/// Passing stars have a speed and a number of their own in the Studio (operator, 2026-12-29).
+#[test]
+fn passing_stars_have_a_speed_and_a_number() {
+    let doc = set(&example(), &[], "theme", "glass");
+    let canvas = |d: &Value| typed(d).theme.canvas;
+    let d = set(&doc, &[], "canvas.anim", "stars");
+    let page = page_pane(&request(&d, json!({}))).unwrap();
+    assert!(page.contains("data-look=\"canvas.speed\"") && page.contains("data-look=\"canvas.stars\"") && !page.contains("canvas.seconds"), "{page}");
+    assert_eq!(canvas(&d).strength, Some(0.85), "stars are seen, though the theme's aurora is faint");
+    let d = set(&set(&d, &[], "canvas.speed", "2"), &[], "canvas.stars", "120");
+    assert_eq!((canvas(&d).seconds, canvas(&d).stars), (Some(12.0), Some(120)));
+    assert!(look_change(&request(&d, json!({"visuals": [], "what": "canvas.stars", "value": "900"}))).is_err());
+    // Another animation: its own strength, and its turn in seconds.
+    let back = set(&d, &[], "canvas.anim", "waves");
+    assert_eq!(canvas(&back).strength, Some(0.45));
+    assert!(page_pane(&request(&back, json!({}))).unwrap().contains("canvas.seconds"));
+    // One visual's too.
+    let d = set(&set(&set(&doc, &[A], "backdrop.anim", "stars"), &[A], "backdrop.stars", "40"), &[A], "backdrop.speed", "0.5");
+    let b = typed(&d).pages[0].visuals.iter().find(|v| v.id == A).unwrap().style.clone().unwrap().backdrop.unwrap();
+    assert_eq!((b.anim.name(), b.stars, b.seconds, b.strength), ("stars", Some(40), 48.0, 0.85));
 }

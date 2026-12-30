@@ -715,6 +715,9 @@ pub struct Canvas {
     pub seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strength: Option<f64>,
+    /// How many stars pass, when the animation is `stars`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars: Option<u32>,
     /// The vector image when `kind` is `image`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<CanvasImage>,
@@ -736,10 +739,11 @@ pub enum Anim {
     Waves,
     Constellation,
     Drift,
+    Stars,
 }
 
 impl Anim {
-    pub const ALL: [Anim; 4] = [Anim::Aurora, Anim::Waves, Anim::Constellation, Anim::Drift];
+    pub const ALL: [Anim; 5] = [Anim::Aurora, Anim::Waves, Anim::Constellation, Anim::Drift, Anim::Stars];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -747,6 +751,7 @@ impl Anim {
             Anim::Waves => "waves",
             Anim::Constellation => "constellation",
             Anim::Drift => "drift",
+            Anim::Stars => "stars",
         }
     }
 
