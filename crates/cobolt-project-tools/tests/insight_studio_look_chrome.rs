@@ -668,7 +668,8 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
         s.eval(&pick("canvas.picture", name));
         s.kept("theme", "the pattern was not kept", |t| t["canvas"]["kind"] == "image" && t["canvas"]["image"]["name"] == format!("{name}.svg"));
         s.wait("!!document.querySelector('.page-look select[data-look=\"canvas.fit\"]')", "no fit to choose");
-        assert_eq!(s.eval(drawn), size, "{name}");
+        // Kept first, drawn after: the page is asked until it shows this picture.
+        s.wait(&format!("{drawn}.then((size) => size === '{size}')"), &format!("{name} is not drawn at {size}"));
         s.shot(&format!("02-picture-{name}"));
     }
     s.eval("(() => { const t = new DataTransfer(); t.items.add(new File(['<svg viewBox=\"0 0 40 30\" onload=\"window.bad = 1\"><script>window.bad = 1</script><image href=\"https://x.test/a.png\"/><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>'], 'mine.svg', { type: 'image/svg+xml' })); const e = document.querySelector('.page-look [data-act=\"import-svg\"]'); e.files = t.files; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");

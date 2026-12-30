@@ -181,8 +181,9 @@ fn a_visual_shows_a_ring_until_its_values_arrive() {
 
     // Opened with a Backend that takes its time: the card is empty, and says so.
     page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": "window.held = true" })).unwrap();
+    page.eval("window.before = true").unwrap();
     page.call("Page.reload", json!({})).unwrap();
-    page.wait_for("window.asked && asked.length === 1", 30).unwrap();
+    page.wait_through_navigation("!window.before && window.asked && asked.length === 1", 30).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1200));
     assert_eq!((page.eval(RING).unwrap(), page.eval(SHOWN).unwrap()), (json!("pr-spin, pr-in-fade"), json!("")));
     assert_eq!(page.eval(SEEN).unwrap(), json!("1 "), "the ring alone");

@@ -367,7 +367,7 @@ pub(crate) fn refuse_unsaved<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRo
 
 /// The checks Publish runs first (§9.1 step 1): the draft resolves against the model and the
 /// sources, and the project's Check has no error. Writes nothing.
-pub fn validate<H: ProjectHost>(host: &H, root: &ProjectRoot, id: &str) -> Result<Validation, InsightError> {
+pub fn validate<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, id: &str) -> Result<Validation, InsightError> {
     let mut out = Validation::default();
     match read_draft(root, id) {
         Err(problems) => out.errors.extend(problems),
@@ -378,7 +378,7 @@ pub fn validate<H: ProjectHost>(host: &H, root: &ProjectRoot, id: &str) -> Resul
 }
 
 /// The project's Check: its errors, as validation errors.
-fn check_errors<H: ProjectHost>(host: &H, root: &ProjectRoot, out: &mut Validation) -> Result<(), InsightError> {
+fn check_errors<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, out: &mut Validation) -> Result<(), InsightError> {
     let report = crate::tools::check::check_project(host, root).map_err(failed)?;
     for f in report.findings.iter().filter(|f| f.severity == crate::validate_source::Severity::Error) {
         let at = if f.line > 0 { format!("{}:{}", f.file, f.line) } else { f.file.clone() };
@@ -482,7 +482,7 @@ fn player(root: &ProjectRoot) -> Result<(PathBuf, String), InsightError> {
 /// A Published insight whose draft differs from its last version (changed in the editor, not
 /// through the Studio) is first recorded as Edited, by `actor`, so the change is published rather
 /// than refused as "no changes".
-pub fn publish<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, options: &PublishOptions) -> Result<Outcome, InsightError> {
+pub fn publish<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, options: &PublishOptions) -> Result<Outcome, InsightError> {
     let dir = folder(root, id)?;
     let mut state = state_or_created(root, id, actor)?;
     let mut steps = Vec::new();
@@ -600,6 +600,15 @@ pub fn version_bundle(root: &ProjectRoot, id: &str, number: u32) -> Result<Vec<c
         }
     }
     Ok(files)
+}
+
+/// The version the draft is the same as, when nothing changed since it was published: Publish refuses it.
+pub fn unchanged_since(root: &ProjectRoot, id: &str) -> Result<Option<u32>, InsightError> {
+    let Some(state) = read_state(root, id)?.filter(|s| s.state == State::Published) else { return Ok(None) };
+    let dir = folder(root, id)?;
+    let Ok(draft) = std::fs::read(dir.join(DRAFT)) else { return Ok(None) };
+    let same = last_draft_hash(&dir, &state).is_some_and(|h| h == format!("sha256:{}", version::sha256_hex(&draft)));
+    Ok(same.then_some(state.last_version))
 }
 
 /// The draft hash the last published version was made from, if that version is there.

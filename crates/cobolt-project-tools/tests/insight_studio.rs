@@ -294,6 +294,13 @@ fn the_studio_changes_the_draft_through_its_api() {
     }
     assert_eq!(get(p, "/api/patch", Some(&cookie)).status, 405, "a write is a POST");
     assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
+    // Publish, too, is the Studio's page's alone; what it checks first is read (the rest: `insight_studio_publish_chrome`).
+    let this = format!(r#"{{"id":"{id}"}}"#);
+    assert_eq!(post(p, "/api/publish", &cookie, Some("http://evil.example"), json, &this).status, 403);
+    assert_eq!(get(p, "/api/publish", Some(&cookie)).status, 405, "publishing is a POST");
+    assert!(!draft.with_file_name("versions").exists());
+    let checked: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/validate?id={id}"), Some(&cookie)).body).unwrap();
+    assert_eq!((checked["ok"].as_bool(), checked["unchanged"].is_null()), (Some(true), true), "{checked}");
 
     let a = post(p, "/api/patch", &cookie, Some(&ours), json, &patch);
     assert_eq!(a.status, 200, "{}", a.body);

@@ -127,7 +127,7 @@ pub fn run<H: ProjectHost>(host: &H, root: &ProjectRoot, path: Option<&str>, sev
 }
 
 /// The whole project.
-pub fn check_project<H: ProjectHost>(host: &H, root: &ProjectRoot) -> Result<Report, String> {
+pub fn check_project<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot) -> Result<Report, String> {
     let view = cobolt_compiler::project_manifest_view(root.manifest())?;
     let crates = host.external_crates();
     let mut report = Report::default();

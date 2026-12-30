@@ -40,6 +40,7 @@ pub mod paper_edit;
 pub mod paper_templates;
 pub mod paper_texts;
 pub mod parameters;
+pub mod publish;
 pub mod queries;
 pub mod steps;
 pub mod texts;
@@ -542,7 +543,13 @@ pub fn markup(s: &Session) -> String {
     for (icon, label) in [("export", t.export), ("share", t.share)] {
         out.push_str(&later_button("btn", &format!("{}<span>{}</span>", icons::icon(icon), esc(label)), label, t));
     }
-    out.push_str(&later_button("btn pri", &format!("{}<span>{}</span>", icons::icon("publish"), esc(t.publish)), t.publish, t));
+    // Publish, as the IDE's own: its panel under its button. A read-only insight has nothing to publish.
+    out.push_str(&format!(
+        "<span class=\"tool-at\"><button type=\"button\" class=\"btn pri\" data-tool=\"publish\" aria-expanded=\"false\" aria-controls=\"publish-pop\"{2}>{0}<span>{1}</span></button><div class=\"tool-pop vpop ppub glass\" id=\"publish-pop\" role=\"region\" aria-label=\"{1}\" hidden></div></span>",
+        icons::icon("publish"),
+        esc(t.publish),
+        if i.read_only() { format!(" disabled title=\"{}\"", esc(t.read_only)) } else { String::new() }
+    ));
     if !i.read_only() {
         out.push_str(&format!(
             "<button type=\"button\" class=\"ib\" data-action=\"undo\" title=\"{0}\" aria-label=\"{0}\" disabled>{1}</button><button type=\"button\" class=\"ib\" data-action=\"redo\" title=\"{2}\" aria-label=\"{2}\" disabled>{3}</button>",
@@ -694,6 +701,12 @@ pub fn flow_stage(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn versions_panel(arg: &str) -> Result<String, String> {
     versions::panel(arg)
+}
+
+/// The *Publish* panel ([`publish::panel`]).
+#[wasm_bindgen]
+pub fn publish_panel(arg: &str) -> Result<String, String> {
+    publish::panel(arg)
 }
 
 /// The comparison the *Versions* panel opens on ([`versions::first_comparison`]).
@@ -972,7 +985,7 @@ mod tests {
         assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
         assert!(!en.contains("st-readonly"));
         // What this version does not have yet is there, disabled, its reason in its title.
-        for later in ["Export", "Share", "Publish"] {
+        for later in ["Export", "Share"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
             let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
             let tag = &en[en[..at].rfind('<').unwrap()..at];
@@ -983,7 +996,8 @@ mod tests {
         assert!(pt.contains("<h2>Dados</h2>") && pt.contains("<span>Estilos</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(pt.contains("class=\"ib tool-state ro\""), "a read-only insight's state icon is the lock's");
         assert!(!pt.contains("data-action=\"undo\"") && !pt.contains("new-visual"), "a read-only insight has no Undo and takes no visual");
-        assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
+        assert!(en.contains("data-tool=\"publish\" aria-expanded=\"false\" aria-controls=\"publish-pop\">"), "{en}");
+        assert!(pt.contains("aria-controls=\"publish-pop\" disabled title="), "a read-only insight is not published: {pt}");
         let ja = shell(&session("ja", "edited")).unwrap();
         assert!(ja.contains("クエリ") && ja.contains("v2"), "{ja}");
         assert_eq!(lang(&session("zh", "created")), "zh");

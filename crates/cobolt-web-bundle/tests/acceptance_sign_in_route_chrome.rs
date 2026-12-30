@@ -133,7 +133,7 @@ fn sign_in(page: &mut Page) -> Result<(), String> {
 /// The browser's own Reload, and the helpers again in the page it makes.
 fn reload(page: &mut Page) -> Result<(), String> {
     page.call("Page.reload", json!({}))?;
-    page.wait_for("typeof window.__s === 'undefined' && document.readyState === 'complete'", 15)?;
+    page.wait_through_navigation("typeof window.__s === 'undefined' && document.readyState === 'complete'", 15)?;
     page.eval(HELPERS)?;
     page.wait_for("!!document.getElementById('pr-app').shadowRoot && !!__s.auth()", 30).map(|_| ())
 }

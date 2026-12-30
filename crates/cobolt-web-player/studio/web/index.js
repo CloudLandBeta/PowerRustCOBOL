@@ -9,7 +9,7 @@
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, asked_visual, copy_visual, remove_visual, paste_visual, canvas_doc, map_for, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
-  sources_stage, opening_step, step_hint, filter_panel, filter_add, filter_set, filter_move, filter_place, filter_remove, param_add, param_set, param_link, versions_panel, versions_first,
+  sources_stage, opening_step, step_hint, filter_panel, filter_add, filter_set, filter_move, filter_place, filter_remove, param_add, param_set, param_link, versions_panel, versions_first, publish_panel,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
@@ -57,6 +57,8 @@ const state = {
   fview: { node: '', offset: 0, sort: null, desc: false },
   // The Versions panel (M15) while it is open: `versions.rs` `Panel`.
   versions: null,
+  // The Publish panel while it is open: `publish.rs` `Panel`.
+  publish: null,
   // The band designer (T79): the elements and the band selected on a paper report page, and a drag on it.
   paper: { picked: [], band: null }, pdrag: null,
 };
@@ -1728,6 +1730,28 @@ function changed(answer) {
   paint();
   drawCanvas();
   status((answer.errors || []).join(' · '), (answer.errors || []).length > 0);
+  if (answer.state && !app().querySelector('header .st-' + answer.state)) freshState();
+}
+
+// The title bar's badges and the state icon's words as the insight now is: a change makes a published one Edited, and
+// publishing makes it Published.
+async function freshState() {
+  const id = state.id;
+  try {
+    const res = await fetch('api/session?insight=' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!res.ok || state.id !== id) return;
+    const next = document.createElement('template');
+    next.innerHTML = shell(await res.text());
+    const from = next.content.querySelector('header'), to = app().querySelector('header');
+    if (state.id !== id || !from.querySelector('.st')) return;
+    for (const old of to.querySelectorAll(':scope > .st')) old.remove();
+    to.querySelector(':scope > .name').after(...from.querySelectorAll(':scope > .st'));
+    const icon = to.querySelector('[data-tool="state"]'), now = from.querySelector('[data-tool="state"]');
+    icon.className = now.className;
+    icon.title = now.title;
+    icon.setAttribute('aria-label', now.title);
+    to.querySelector('#tool-state-pop').textContent = now.title;
+  } catch (e) { /* the next change or a reload shows it */ }
 }
 
 async function draw() {
@@ -1846,6 +1870,10 @@ document.addEventListener('click', (ev) => {
     statePop(t.getAttribute('aria-expanded') !== 'true');
   } else if (t.dataset.tool === 'versions') {
     if (state.versions) closeVersions(); else openVersions();
+  } else if (t.dataset.tool === 'publish') {
+    if (state.publish) closePublish(); else openPublish();
+  } else if (t.dataset.action === 'publish') {
+    publish();
   }
 });
 
@@ -1862,7 +1890,7 @@ document.addEventListener('click', (ev) => {
   if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); askPop(false); addPagePop(false); pagePop(false); }
 }, true);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { statePop(false); askPop(false); addPagePop(false); pagePop(false); closeVersions(); }
+  if (ev.key === 'Escape') { statePop(false); askPop(false); addPagePop(false); pagePop(false); closeVersions(); closePublish(); }
 });
 
 // The Versions panel (spec 117 M15): the published versions, and what differs between two of them, or one and the
@@ -1875,18 +1903,18 @@ function paintVersions() {
   pop.hidden = !state.versions;
   if (!state.versions) return;
   pop.innerHTML = versions_panel(JSON.stringify(Object.assign({ lang: state.lang }, state.versions)));
-  placeVersions();
+  placeUnder('#versions-pop');
 }
 // Under its button, and moved as far as it must be to stay on the screen: the title bar wraps, so the button may be
 // near either edge.
-function placeVersions() {
-  const pop = app().querySelector('#versions-pop');
+function placeUnder(which) {
+  const pop = app().querySelector(which);
   if (!pop || pop.hidden) return;
   const at = pop.parentElement.getBoundingClientRect();
   const left = Math.max(8, Math.min(at.left, document.documentElement.clientWidth - pop.offsetWidth - 8));
   pop.style.left = (left - at.left) + 'px';
 }
-window.addEventListener('resize', placeVersions);
+window.addEventListener('resize', () => { placeUnder('#versions-pop'); placeUnder('#publish-pop'); });
 function closeVersions() {
   if (!state.versions) return;
   state.versions = null;
@@ -1931,7 +1959,57 @@ document.addEventListener('change', (ev) => {
 });
 document.addEventListener('click', (ev) => {
   if (!(ev.target.closest && ev.target.closest('#versions-pop, [data-tool="versions"]'))) closeVersions();
+  // A button of the panel is gone from the page once the panel was drawn again: that click was on it all the same.
+  if (ev.target.isConnected && !(ev.target.closest && ev.target.closest('#publish-pop, [data-tool="publish"]'))) closePublish();
 }, true);
+
+// The Publish panel (spec 117 §9.1): the IDE checks the draft and the project, then publishes, as its own Publish… does.
+function paintPublish() {
+  const b = app().querySelector('[data-tool="publish"]');
+  const pop = app().querySelector('#publish-pop');
+  if (!b || !pop) return;
+  b.setAttribute('aria-expanded', String(!!state.publish));
+  pop.hidden = !state.publish;
+  if (!state.publish) return;
+  pop.innerHTML = publish_panel(JSON.stringify(Object.assign({ lang: state.lang }, state.publish)));
+  placeUnder('#publish-pop');
+}
+// While it publishes the panel stays, to say how it went.
+function closePublish() {
+  if (!state.publish || state.publish.busy) return;
+  state.publish = null;
+  paintPublish();
+}
+async function openPublish() {
+  const p = state.publish = { checked: null, label: '', notes: '', reason: '', busy: false, done: null, error: '' };
+  paintPublish();
+  try {
+    await changing; // what was changed last is in the draft first
+    p.checked = await call('api/validate?id=' + encodeURIComponent(state.id));
+  } catch (e) { p.error = e.message; }
+  if (state.publish !== p) return; // closed, or opened again, meanwhile
+  paintPublish();
+  app().querySelector('#publish-pop [data-pub="label"]')?.focus();
+}
+async function publish() {
+  const p = state.publish, id = state.id;
+  if (!p || p.busy || !p.checked || p.checked.errors.length) return;
+  Object.assign(p, { busy: true, error: '' });
+  paintPublish();
+  try {
+    p.done = await inTurn(() => call('api/publish', { id, label: p.label, notes: p.notes, reason: p.reason }));
+  } catch (e) { p.error = e.message; }
+  p.busy = false;
+  if (state.id !== id) return;
+  paintPublish();
+  if (!p.done) return;
+  state.opened.state = p.done.state;
+  freshState();
+}
+document.addEventListener('input', (ev) => {
+  const field = ev.target.closest && ev.target.closest('#publish-pop [data-pub]');
+  if (field && state.publish) state.publish[field.dataset.pub] = field.value;
+});
 
 // Dragging a tile onto the canvas always adds a visual, whatever is selected.
 document.addEventListener('dragstart', (ev) => {

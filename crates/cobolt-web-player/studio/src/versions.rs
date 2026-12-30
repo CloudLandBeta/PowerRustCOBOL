@@ -109,7 +109,7 @@ fn texts(lang: &str) -> &'static T {
 
 static EN: T = T {
     versions: "Versions",
-    none: "No version yet: Publish, in the IDE, makes version 1.",
+    none: "No version yet: Publish makes version 1.",
     live: "live",
     test: "Test",
     production: "Production",
@@ -133,7 +133,7 @@ static EN: T = T {
 
 static ES: T = T {
     versions: "Versiones",
-    none: "Aún no hay versiones: Publicar, en el IDE, crea la versión 1.",
+    none: "Aún no hay versiones: Publicar crea la versión 1.",
     live: "en vivo",
     test: "Prueba",
     production: "Producción",
@@ -157,7 +157,7 @@ static ES: T = T {
 
 static PT: T = T {
     versions: "Versões",
-    none: "Ainda não há versões: Publicar, no IDE, cria a versão 1.",
+    none: "Ainda não há versões: Publicar cria a versão 1.",
     live: "no ar",
     test: "Teste",
     production: "Produção",
@@ -181,7 +181,7 @@ static PT: T = T {
 
 static JA: T = T {
     versions: "バージョン",
-    none: "バージョンはまだありません。IDE の「公開」でバージョン 1 が作成されます。",
+    none: "バージョンはまだありません。「公開」でバージョン 1 が作成されます。",
     live: "公開中",
     test: "テスト",
     production: "本番",
@@ -205,7 +205,7 @@ static JA: T = T {
 
 static ZH: T = T {
     versions: "版本",
-    none: "还没有版本：在 IDE 中发布会生成版本 1。",
+    none: "还没有版本：发布会生成版本 1。",
     live: "在线",
     test: "测试",
     production: "生产",
@@ -229,7 +229,7 @@ static ZH: T = T {
 
 static FR: T = T {
     versions: "Versions",
-    none: "Aucune version pour l'instant : Publier, dans l'IDE, crée la version 1.",
+    none: "Aucune version pour l'instant : Publier crée la version 1.",
     live: "en ligne",
     test: "Test",
     production: "Production",

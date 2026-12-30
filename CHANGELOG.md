@@ -1,5 +1,13 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.343 — 2026-12-29
+
+**New: publish an insight from Visual Insight Studio.**
+
+- **Publish**, in the title bar, was there but disabled. It now checks the insight and the project, takes a label, release notes and a reason, and publishes a version, as **Publish…** in the IDE's project tree does.
+- An error keeps the button off and is listed with what to fix. Each step is shown with its time.
+- The title bar's *Created*, *Edited*, *Published* and *live* marks now follow what you do, without reloading the page.
+
 ## 2.1.342 — 2026-12-29
 
 **Fix: an insight in a form's Viewer can be read in the designer.**

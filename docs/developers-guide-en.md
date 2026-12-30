@@ -22775,8 +22775,15 @@ Studio remembers what you chose, for every insight, in that browser. In a window
 the cards stack, open, in the same order, and the page comes after them.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
-and each says *Not in this version yet* when you point at it: **Viewing as**, **Export**,
-**Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE).
+and each says *Not in this version yet* when you point at it: **Viewing as**, **Export** and
+**Share** in the title bar (export from the insight's menu in the IDE).
+
+**Publish, in the title bar, publishes the draft**, as **Publish…** in the insight's menu does (27.4).
+Its panel first checks the insight and the project. An error keeps the button off and is listed with
+what to fix; a warning does not. Write a label, release notes and a reason, if you want them, and
+click **Publish**: each step is shown with its time, and the title bar then says *Published* and the
+version that is live. When nothing changed since the last version, the panel says so. An archived
+insight cannot be published.
 
 **Ask for a visual in words.** Click **✦** in the toolbar, type what you want to see, such as *revenue by
 region, highest first*, and press Enter. The IDE's model chooses the kind of visual, the query and the
@@ -23447,7 +23454,7 @@ knowing:
 - Only the insight's owner (whoever acted on it first) can **Delete Permanently**, and only once
   it is Removed.
 
-**Publish…** lists the validation errors (Publish stays disabled while there is one) and the
+**Publish…**, here or in the Studio's title bar, lists the validation errors (Publish stays disabled while there is one) and the
 warnings, such as a color below AA. It takes a label, release notes and a reason, then runs five
 steps and shows each with its time:
 

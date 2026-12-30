@@ -36,6 +36,9 @@
 //!   step's rows, T17), and `POST /api/flow/create`, `/api/flow/patch`, `/api/flow/undo`, `/api/flow/redo`;
 //! - **Add data source** (spec 124 T6, [`crate::insight_source`]): `GET /api/places`, `POST /api/source/tables`,
 //!   `/api/source/look` and `/api/source/add`;
+//! - **Publish**: `GET /api/validate?id=<id>`, what would stop it and what to look at first, the project's Check included, and
+//!   `POST /api/publish` `{"id", "label", "notes", "reason"}` ([`crate::insight::publish`]): the version made, each step
+//!   with its time;
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
 //!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
 //!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
@@ -492,6 +495,16 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let answer = id_or_bad().and_then(|id| with_root(shared, |_, root| versions_json(root, id)));
         return api(&mut stream, answer, head_only);
     }
+    if req.path == "/api/validate" {
+        let answer = id_or_bad().and_then(|id| {
+            with_root(shared, |host, root| {
+                let mut v = crate::insight::validate(&*host, root, id)?.to_json();
+                v["unchanged"] = json!(crate::insight::unchanged_since(root, id)?);
+                Ok(v)
+            })
+        });
+        return api(&mut stream, answer, head_only);
+    }
     if req.path == "/api/compare" {
         let side = |key: &str| match query_value(&req.query, key) {
             Some("draft") => Ok(None),
@@ -621,7 +634,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 /// The routes that change the draft.
 /// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
 /// Studio's own page, as JSON.
-const WRITES: &[&str] = &["/api/source/tables", "/api/source/look", "/api/source/add", "/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/ask", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
+const WRITES: &[&str] = &["/api/source/tables", "/api/source/look", "/api/source/add", "/api/patch", "/api/publish", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/ask", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -703,7 +716,16 @@ fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErr
     let when = cobolt_insight::state::now_utc();
     let actor = cobolt_insight::state::Actor { who: &who, when: &when };
     with_root(shared, |host, root| {
+        // Held while it publishes too: no change is written under it.
         let mut history = shared.history.lock().unwrap();
+        if path == "/api/publish" {
+            let text = |key: &str| v[key].as_str().map(str::trim).unwrap_or_default().to_string();
+            let options = crate::insight::PublishOptions { label: Some(text("label")), notes: text("notes"), reason: Some(text("reason")).filter(|r| !r.is_empty()) };
+            let done = crate::insight::publish(host, root, &id, &actor, &options)?;
+            // The IDE's project tree shows the new state.
+            host.written(&[crate::insight::folder(root, &id)?.join(crate::insight::STATE)]);
+            return Ok(done.to_json());
+        }
         let changed = match path {
             "/api/patch" => draft::apply_patch(host, root, &id, &actor, Target::Draft, &studio_patch(&v["patch"])?, &mut history),
             "/api/undo" => draft::undo(host, root, &id, &actor, &mut history),
