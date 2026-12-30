@@ -7382,7 +7382,9 @@ no capability in this control that COBOL cannot reach.
   into the platform's fullscreen and covers it with the Viewer. The document has
   the whole screen: the toolbar is away until the mouse is where it goes, at the
   top of each view, and goes again as soon as the mouse leaves. It lies over the
-  document, which does not move. An open Find bar is at the foot. The toolbar's
+  document, which does not move. On macOS the window's title bar slides down when
+  the mouse reaches the top of the screen: the toolbar comes right below it, and
+  both go when the mouse is below them. An open Find bar is at the foot. The toolbar's
   Fullscreen button, pressed, is a way back, and `Esc` does
   the same, as does leaving fullscreen from the platform's own control, which
   the control notices and writes back so the property never claims a state the

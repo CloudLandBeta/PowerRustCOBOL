@@ -6364,11 +6364,26 @@ fn viewer_fullscreen_overlay(
                 screen.height(),
             );
             let geom = crate::viewer::split_geometry(bounds, mode, percent);
-            // Each view's toolbar is there while the pointer is where it goes.
-            let pointer = viewer_fullscreen_pointer(aui.ctx(), &ctrl.id).map(|p| (p.x, p.y.max(screen.min.y)));
+            // Each view's toolbar is there while the pointer is where it goes; at the top of the screen it goes below
+            // the bars the operating system brings there.
+            let heard = viewer_fullscreen_pointer(aui.ctx(), &ctrl.id).map(|p| (p.x, p.y.max(screen.min.y)));
+            let system = full_screen_top(aui.ctx()).filter(|_| live == Some(true));
+            let pointer = system.map_or(heard, |s| Some((s.pointer.x, s.pointer.y)));
+            let mut any = false;
             for (n, view) in [(1, Some(geom.view1)), (2, geom.view2)] {
-                let shown = view.is_some_and(|v| crate::viewer::toolbar_under(v, pointer));
+                let bar = system.filter(|_| view.is_some_and(|v| v.y - screen.min.y < 1.0)).map_or(0.0, |s| s.height);
+                let was = viewer_toolbar_shown_id(&ctrl.id, n);
+                let there = aui.ctx().memory(|m| m.data.get_temp(was)).unwrap_or(false);
+                let shown = view.is_some_and(|v| crate::viewer::toolbar_under(v, bar, there, pointer));
+                aui.ctx().memory_mut(|m| m.data.insert_temp(was, shown));
+                any |= shown;
                 full.set_prop(format!("_ToolbarShown{n}"), crate::model::PropValue::Bool(shown));
+                full.set_prop(format!("_ToolbarTop{n}"), crate::model::PropValue::String(bar.to_string()));
+            }
+            // The operating system's bars take the pointer, and nothing is heard of it while it is on them: near the
+            // top it is asked for.
+            if system.is_some_and(|s| any || s.pointer.y < NEAR_THE_TOP) {
+                aui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
             }
 
             let painter = aui.painter().clone();
@@ -6412,6 +6427,35 @@ fn viewer_fullscreen_overlay(
 }
 
 
+/// What the operating system lays over the top of a fullscreen window when the pointer reaches it (macOS: the window's
+/// title bar, below the menu bar where that is over the window too), and where the pointer is, in the window's points.
+/// The pointer is there even while it is on those bars, or above the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FullScreenTop {
+    pub height: f32,
+    pub pointer: egui::Pos2,
+}
+
+/// How a host answers for the window being drawn; `None` where the operating system lays nothing over it.
+pub type AskFullScreenTop = fn(&egui::Context) -> Option<FullScreenTop>;
+
+/// Says how to learn [`FullScreenTop`] of the windows of `ctx`. Only a Viewer in fullscreen asks.
+pub fn set_full_screen_top(ctx: &egui::Context, ask: AskFullScreenTop) {
+    ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new("full-screen-top"), ask));
+}
+
+fn full_screen_top(ctx: &egui::Context) -> Option<FullScreenTop> {
+    let ask = ctx.memory(|m| m.data.get_temp::<AskFullScreenTop>(egui::Id::new("full-screen-top")))?;
+    ask(ctx).filter(|top| top.height > 0.0)
+}
+
+/// So near the top of a fullscreen window the pointer may be on its way to the operating system's bars.
+const NEAR_THE_TOP: f32 = 96.0;
+
+fn viewer_toolbar_shown_id(ctrl_id: &str, view: usize) -> egui::Id {
+    egui::Id::new(("viewer-fullscreen-toolbar", ctrl_id.to_ascii_uppercase(), view))
+}
+
 fn viewer_pointer_id(ctrl_id: &str) -> egui::Id {
     egui::Id::new(("viewer-fullscreen-pointer", ctrl_id.to_ascii_uppercase()))
 }
@@ -6454,7 +6498,12 @@ pub fn viewer_fullscreen_area(ctrl_id: &str) -> egui::Id {
 /// Separate from the overlay because it must run on the frame the property
 /// turns OFF, which is precisely the frame the overlay is not drawn.
 fn viewer_release_fullscreen(ctx: &egui::Context, id: &str) {
-    ctx.memory_mut(|m| m.data.remove::<Option<egui::Pos2>>(viewer_pointer_id(id)));
+    ctx.memory_mut(|m| {
+        m.data.remove::<Option<egui::Pos2>>(viewer_pointer_id(id));
+        for view in [1, 2] {
+            m.data.remove::<bool>(viewer_toolbar_shown_id(id, view));
+        }
+    });
     let asked = egui::Id::new(("viewer-fullscreen-asked", id));
     if ctx.memory(|m| m.data.get_temp::<bool>(asked)).unwrap_or(false) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -6677,6 +6726,7 @@ fn viewer_view_interactive(
         &vw::ChromeOpts {
             fullscreen: st.fullscreen,
             toolbar_shown: st.toolbar_shown,
+            toolbar_top: st.toolbar_top,
             streamed: chromeless,
             filmstrip: st.filmstrip_shown(),
             find_open: st.find_open,
@@ -6787,7 +6837,7 @@ fn viewer_view_interactive(
     let mut card_active = false;
     // A fullscreen view's toolbar lies over the document: what is under it does not answer the pointer.
     let over_toolbar = st.fullscreen
-        && chrome.toolbar.is_some_and(|t| pointer.is_some_and(|p| to_rect(t).contains(p)));
+        && chrome.toolbar.is_some_and(|t| pointer.is_some_and(|p| to_rect(t).with_min_y(screen.min.y).contains(p)));
     let over_content = pointer.is_some_and(|p| content_rect.contains(p)) && !over_toolbar;
 
     // ── R16/R17: the toolbar. Sensed before the paint so a press acts on
@@ -16235,6 +16285,8 @@ mod tests {
         controls: Vec<Control>,
         active: ActiveTabs,
         form: Vec2,
+        /// Whether the platform says the window is fullscreen; `None` where it says nothing.
+        fullscreen: Option<bool>,
     }
 
     impl ViewerHarness {
@@ -16243,7 +16295,7 @@ mod tests {
             for (k, val) in props {
                 v.set_prop(*k, val.clone());
             }
-            Self { ctx: egui::Context::default(), controls: vec![v], active: ActiveTabs::new(), form }
+            Self { ctx: egui::Context::default(), controls: vec![v], active: ActiveTabs::new(), form, fullscreen: None }
         }
 
         fn bind(&mut self, event: &str) {
@@ -16269,6 +16321,7 @@ mod tests {
             let mut input = egui::RawInput::default();
             input.time = Some(time);
             input.events = evs;
+            input.viewports.entry(input.viewport_id).or_default().fullscreen = self.fullscreen;
             input.screen_rect =
                 Some(egui::Rect::from_min_size(Pos2::ZERO, self.form + Vec2::new(40.0, 40.0)));
             let mut captured: Option<RenderOutput> = None;
@@ -16356,6 +16409,44 @@ mod tests {
         assert!(!h.controls[0].get_prop("Fullscreen").map(|v| v.as_bool()).unwrap_or(true), "the button leaves fullscreen");
         assert!(shown(&h).is_some(), "and in a window the toolbar is always there");
         assert!(h.controls[0].get_prop("_ToolbarShown1").is_none(), "nothing of it is kept on the control");
+    }
+
+    /// macOS slides the window's title bar over the top of a fullscreen window when the pointer reaches it, which is
+    /// where the toolbar came: the two were drawn one over the other, and the title bar, taking the pointer, sent the
+    /// toolbar away and brought it back (operator, 2026-12-29). The toolbar goes below the title bar and stays, without
+    /// moving, while the pointer is on either.
+    #[test]
+    fn a_fullscreen_toolbar_goes_below_the_title_bar_of_the_operating_system() {
+        const BAR: f32 = 32.0;
+        thread_local! {
+            static POINTER: std::cell::Cell<Pos2> = const { std::cell::Cell::new(Pos2::new(300.0, 200.0)) };
+        }
+        let text = PropValue::String("A document.".into());
+        let mut h = ViewerHarness::new(Vec2::new(760.0, 520.0), 700, 440, &[("Source", text.clone()), ("View1Source", text), ("Fullscreen", PropValue::Bool(true))]);
+        h.fullscreen = Some(true);
+        set_full_screen_top(&h.ctx, |_| Some(FullScreenTop { height: BAR, pointer: POINTER.get() }));
+        let shown = |h: &ViewerHarness| crate::paint::viewer_measurements(&h.ctx, "VWR-1", 0).and_then(|m| m.chrome).and_then(|c| c.toolbar);
+        let mut t = 0.0;
+        // egui hears the pointer only over the document; the title bar takes it (`PointerGone`).
+        let mut at = |h: &mut ViewerHarness, y: f32, heard: bool| {
+            t += 0.1;
+            POINTER.set(Pos2::new(300.0, y));
+            h.frame(t, vec![if heard { egui::Event::PointerMoved(Pos2::new(300.0, y)) } else { egui::Event::PointerGone }]);
+            shown(h).map(|b| b.y)
+        };
+        assert_eq!(at(&mut h, 200.0, true), None);
+        assert_eq!(at(&mut h, 40.0, true), None, "on its way up, before the top");
+        assert_eq!(at(&mut h, 0.0, true), Some(BAR), "at the top, below the title bar");
+        for y in [-12.0, 6.0, 20.0, 31.0] {
+            assert_eq!(at(&mut h, y, false), Some(BAR), "on the title bar, {y}");
+        }
+        assert_eq!(at(&mut h, BAR + 10.0, true), Some(BAR), "on the toolbar, where it was");
+        let content = crate::paint::viewer_content_rect(&h.ctx, "VWR-1");
+        assert!(content.is_none_or(|c| c.min.y >= BAR + crate::viewer::TOOLBAR_HEIGHT), "a native view stays below it: {content:?}");
+        assert_eq!(at(&mut h, 10.0, false), Some(BAR), "back on the title bar");
+        assert_eq!(at(&mut h, BAR + crate::viewer::TOOLBAR_HEIGHT + 2.0, true), None, "below both");
+        assert_eq!(at(&mut h, BAR + 10.0, true), None, "and it comes again only from the top");
+        assert_eq!(at(&mut h, -5.0, false), Some(BAR), "in one move, too");
     }
 
     /// Every page-number label a Viewer painted this frame, as `(x, y)`.

@@ -148,6 +148,46 @@ pub fn fill_title_bars() -> usize {
     }
 }
 
+/// What the operating system lays over the top of a full-screen window when the pointer reaches it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FullScreenTop {
+    /// How much of the window's top those bars cover, in points.
+    pub height: f64,
+    /// Where the pointer is, in points from the window's top left corner; above the window it is negative.
+    pub pointer: (f64, f64),
+}
+
+/// [`FullScreenTop`] of the full-screen window whose frame is `window`: `(x, y, width, height)` in points, top-left
+/// origin, as egui reports it. On macOS the window's title bar slides over its content when the pointer reaches the top
+/// of the screen, below the menu bar where that is over the window too (it is not beside a camera, where the window
+/// starts below it). `None` for a window that is not full screen, and on Windows and Linux, which bring nothing.
+///
+/// Call it on the thread that owns the windows.
+pub fn full_screen_top(window: (f64, f64, f64, f64)) -> Option<FullScreenTop> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_group::full_screen_top(window)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// The height of the title bar the operating system gives a titled window, in points.
+#[cfg(target_os = "macos")]
+pub fn title_bar_height() -> f64 {
+    macos_group::title_bar_height()
+}
+
+/// How much of a full-screen window's top the bars cover: its title bar, and as much of the menu bar as is not in the
+/// strip of the screen left free above the window (`above`).
+#[cfg(any(target_os = "macos", test))]
+fn bars_over(title: f64, menu: f64, above: f64) -> f64 {
+    title + (menu - above).max(0.0)
+}
+
 /// `frame`, in points at `scale` pixels to the point, as the pixel edges
 /// `(left, top, right, bottom)` Windows measures screens in.
 #[cfg(any(target_os = "windows", test))]
@@ -357,6 +397,76 @@ mod macos_group {
             }
             let v = rect_of(main, c"visibleFrame");
             (v.w > 0.0 && v.h > 0.0).then(|| (v.x, screen_h - (v.y + v.h), v.w, v.h))
+        }
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+
+    /// The menu bar's height where AppKit does not say it (it is hidden while a window is full screen).
+    const MENU_BAR: f64 = 24.0;
+
+    /// See [`super::title_bar_height`]: what a titled window's frame adds to its content.
+    pub(super) fn title_bar_height() -> f64 {
+        unsafe {
+            let class = objc_getClass(c"NSWindow".as_ptr());
+            if class.is_null() {
+                return 0.0;
+            }
+            let sel = sel_registerName(c"frameRectForContentRect:styleMask:".as_ptr());
+            let content = Rect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+            #[cfg(target_arch = "x86_64")]
+            let frame = {
+                let send: extern "C" fn(*mut Rect, Id, Sel, Rect, usize) = std::mem::transmute(objc_msgSend_stret as *const ());
+                let mut r = Rect::default();
+                send(&mut r, class, sel, content, STYLE_TITLED);
+                r
+            };
+            #[cfg(not(target_arch = "x86_64"))]
+            let frame = {
+                let send: extern "C" fn(Id, Sel, Rect, usize) -> Rect = std::mem::transmute(objc_msgSend as *const ());
+                send(class, sel, content, STYLE_TITLED)
+            };
+            (frame.h - content.h).max(0.0)
+        }
+    }
+
+    /// See [`super::full_screen_top`].
+    pub(super) fn full_screen_top(want: (f64, f64, f64, f64)) -> Option<super::FullScreenTop> {
+        unsafe {
+            let send_id: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            let send_usize: extern "C" fn(Id, Sel) -> usize = std::mem::transmute(objc_msgSend as *const ());
+            let send_f64: extern "C" fn(Id, Sel) -> f64 = std::mem::transmute(objc_msgSend as *const ());
+            let send_point: extern "C" fn(Id, Sel) -> Point = std::mem::transmute(objc_msgSend as *const ());
+            let window = window_at(want);
+            if window.is_null() {
+                return None;
+            }
+            let style = send_usize(window, sel_registerName(c"styleMask".as_ptr()));
+            if style & STYLE_FULL_SCREEN == 0 {
+                return None;
+            }
+            let frame = frame_of(window);
+            let screen = send_id(window, sel_registerName(c"screen".as_ptr()));
+            let above = if screen.is_null() {
+                0.0
+            } else {
+                let s = frame_of(screen);
+                (s.y + s.h) - (frame.y + frame.h)
+            };
+            let app = send_id(objc_getClass(c"NSApplication".as_ptr()), sel_registerName(c"sharedApplication".as_ptr()));
+            let menu = send_id(app, sel_registerName(c"mainMenu".as_ptr()));
+            let menu = if menu.is_null() { 0.0 } else { send_f64(menu, sel_registerName(c"menuBarHeight".as_ptr())) };
+            let title = if style & STYLE_TITLED == 0 { 0.0 } else { title_bar_height() };
+            let at = send_point(objc_getClass(c"NSEvent".as_ptr()), sel_registerName(c"mouseLocation".as_ptr()));
+            Some(super::FullScreenTop {
+                height: super::bars_over(title, menu.max(MENU_BAR), above),
+                pointer: (at.x - frame.x, (frame.y + frame.h) - at.y),
+            })
         }
     }
 
@@ -775,6 +885,16 @@ mod tests {
     #[test]
     fn nothing_is_attached_where_no_window_matches() {
         assert!(!super::attach_child_window((0.0, 0.0, 10.0, 10.0), (20.0, 0.0, 10.0, 10.0)));
+    }
+
+    /// Beside a camera the window starts below the menu bar's strip, and only its title bar comes over it; on another
+    /// screen the menu bar comes first.
+    #[test]
+    fn the_menu_bar_counts_only_where_it_is_over_the_window() {
+        assert_eq!(super::bars_over(32.0, 33.0, 33.0), 32.0);
+        assert_eq!(super::bars_over(32.0, 24.0, 33.0), 32.0, "a strip taller than the menu bar takes nothing off");
+        assert_eq!(super::bars_over(28.0, 24.0, 0.0), 52.0);
+        assert_eq!(super::full_screen_top((0.0, 0.0, 10.0, 10.0)), None, "no window has this frame");
     }
 
     /// Nothing is rounded where no window has the frame: the caller asks again

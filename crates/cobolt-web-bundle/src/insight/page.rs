@@ -280,11 +280,11 @@ body { margin: 0; }
 .pr-bd-waves .pr-bd-2 { animation-duration: calc(var(--pr-turn) * 0.7); }
 .pr-bd-waves .pr-bd-3 { animation-duration: calc(var(--pr-turn) * 0.5); }
 @keyframes pr-wave { to { transform: translateX(-50%); } }
-.pr-bd-constellation svg { animation: pr-drift-slow var(--pr-turn) ease-in-out infinite alternate; }
+.pr-bd-constellation svg { animation: pr-drift-slow var(--pr-turn) ease-in-out infinite alternate; will-change: transform; }
 @keyframes pr-drift-slow { from { transform: scale(1.08) translate(-1.5%, -1%); } to { transform: scale(1.08) translate(1.5%, 1%); } }
-.pr-bd-star1, .pr-bd-star2, .pr-bd-star3 { animation: pr-twinkle 5s ease-in-out infinite; }
-.pr-bd-star2 { animation-delay: -1.7s; }
-.pr-bd-star3 { animation-delay: -3.4s; }
+.pr-bd-constellation svg:not(.pr-bd-1) { animation: pr-drift-slow var(--pr-turn) ease-in-out infinite alternate, pr-twinkle 5s ease-in-out infinite; will-change: transform, opacity; }
+.pr-bd-constellation svg.pr-bd-3 { animation-delay: 0s, -1.7s; }
+.pr-bd-constellation svg.pr-bd-4 { animation-delay: 0s, -3.4s; }
 @keyframes pr-twinkle { 50% { opacity: 0.3; } }
 
 /* The table visual. */

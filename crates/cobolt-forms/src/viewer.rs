@@ -1811,6 +1811,9 @@ pub struct ChromeOpts {
     pub fullscreen: bool,
     /// In fullscreen, the pointer is where the toolbar goes ([`toolbar_under`]), so it is there, over the document.
     pub toolbar_shown: bool,
+    /// In fullscreen, how far below the top of the view the toolbar goes: the height of the bars the operating system
+    /// lays over a fullscreen window when the pointer reaches its top.
+    pub toolbar_top: f32,
     /// `Layout = Streamed` (§8.8) — one content pane, no chrome at all.
     /// Honoured here from the start so T35 is a paint change, not a second
     /// geometry model that could disagree with this one.
@@ -1824,7 +1827,7 @@ pub struct ChromeOpts {
 
 impl Default for ChromeOpts {
     fn default() -> Self {
-        Self { fullscreen: false, toolbar_shown: false, streamed: false, filmstrip: None, find_open: false }
+        Self { fullscreen: false, toolbar_shown: false, toolbar_top: 0.0, streamed: false, filmstrip: None, find_open: false }
     }
 }
 
@@ -1847,9 +1850,23 @@ pub struct ChromeLayout {
     pub slider: ViewRect,
 }
 
-/// Whether the pointer is where the toolbar of a view of `bounds` goes: in fullscreen, what brings it.
-pub fn toolbar_under(bounds: ViewRect, pointer: Option<(f32, f32)>) -> bool {
-    pointer.is_some_and(|(x, y)| x >= bounds.x && x <= bounds.right() && y >= bounds.y && y <= bounds.y + TOOLBAR_HEIGHT)
+/// How near the top of the screen the pointer is when it has reached it, for a fullscreen window over whose top the
+/// operating system lays its own bars.
+pub const TOP_REACH: f32 = 3.0;
+
+/// Whether the pointer asks for the toolbar of a view of `bounds` in fullscreen, `shown` while it is there already.
+///
+/// Where the operating system lays nothing over the window (`system_bar` 0), the toolbar is there while the pointer is
+/// in its place. Where it does (macOS: the window's title bar, `system_bar` points tall), both answer the top of the
+/// screen and would be drawn one over the other: the pointer brings them by reaching the top, the toolbar goes below
+/// the title bar, and it stays, without moving, until the pointer is below both. The pointer may be above the window
+/// (the menu bar's strip beside a camera), which is the top as well.
+pub fn toolbar_under(bounds: ViewRect, system_bar: f32, shown: bool, pointer: Option<(f32, f32)>) -> bool {
+    let Some((_, y)) = pointer.filter(|(x, _)| *x >= bounds.x && *x <= bounds.right()) else { return false };
+    if system_bar <= 0.0 {
+        return y >= bounds.y && y <= bounds.y + TOOLBAR_HEIGHT;
+    }
+    y <= bounds.y + if shown { system_bar + TOOLBAR_HEIGHT } else { TOP_REACH }
 }
 
 /// Splits a view's rect into toolbar / filmstrip / content / slider, in that
@@ -1879,7 +1896,7 @@ pub fn chrome_layout(bounds: ViewRect, opts: &ChromeOpts) -> ChromeLayout {
     let toolbar = if remaining_h < TOOLBAR_HEIGHT * 2.0 || (opts.fullscreen && !opts.toolbar_shown) {
         None
     } else {
-        let r = ViewRect::new(bounds.x, y, bounds.w, TOOLBAR_HEIGHT);
+        let r = ViewRect::new(bounds.x, y + if opts.fullscreen { opts.toolbar_top } else { 0.0 }, bounds.w, TOOLBAR_HEIGHT);
         if !opts.fullscreen {
             y += TOOLBAR_HEIGHT;
             remaining_h -= TOOLBAR_HEIGHT;
@@ -6464,9 +6481,31 @@ mod nav_tests {
 
         // The place it answers in is its own band, edge to edge, and nothing below it.
         for (at, want) in [((400.0, 0.0), true), ((0.0, 33.0), true), ((400.0, TOOLBAR_HEIGHT + 1.0), false), ((400.0, 300.0), false), ((900.0, 5.0), false)] {
-            assert_eq!(toolbar_under(bounds, Some(at)), want, "{at:?}");
+            assert_eq!(toolbar_under(bounds, 0.0, false, Some(at)), want, "{at:?}");
+            assert_eq!(toolbar_under(bounds, 0.0, true, Some(at)), want, "{at:?}, there already");
         }
-        assert!(!toolbar_under(bounds, None), "no pointer, no toolbar");
+        assert!(!toolbar_under(bounds, 0.0, true, None), "no pointer, no toolbar");
+
+        // Under a title bar of the operating system: the top brings it, it is below that bar, and it stays until the
+        // pointer is below both.
+        let bar = 32.0;
+        let under = chrome_layout(bounds, &ChromeOpts { fullscreen: true, toolbar_shown: true, toolbar_top: bar, ..Default::default() });
+        assert_eq!(under.toolbar.map(|t| (t.y, t.h)), Some((bar, TOOLBAR_HEIGHT)));
+        assert_eq!(under.content, away.content, "the document does not move for it either");
+        for (y, there, want) in [
+            (20.0, false, false),
+            (TOP_REACH, false, true),
+            (-15.0, false, true),
+            (-15.0, true, true),
+            (20.0, true, true),
+            (bar + 10.0, true, true),
+            (bar + TOOLBAR_HEIGHT, true, true),
+            (bar + TOOLBAR_HEIGHT + 1.0, true, false),
+            (bar + 10.0, false, false),
+        ] {
+            assert_eq!(toolbar_under(bounds, bar, there, Some((400.0, y))), want, "{y}, there: {there}");
+        }
+        assert!(!toolbar_under(bounds, bar, true, Some((900.0, 0.0))), "beside the view");
 
         // The Find bar keeps out of the band's place.
         let find = chrome_layout(bounds, &ChromeOpts { fullscreen: true, toolbar_shown: true, find_open: true, ..Default::default() });

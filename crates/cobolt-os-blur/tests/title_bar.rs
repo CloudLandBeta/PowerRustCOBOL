@@ -263,6 +263,9 @@ mod mac {
             let (bar_wanted, _) = pixels(reference);
             check(bar_wanted[3] == 255, format!("{label}: an ordinary window's bar is opaque, got {bar_wanted:?}"));
 
+            let bar = get_rect(frame_view(reference), c"frame").h - get_rect(get_id(reference, c"contentView"), c"frame").h;
+            check(cobolt_os_blur::title_bar_height() == bar, format!("{label}: a title bar is {bar} points tall, got {}", cobolt_os_blur::title_bar_height()));
+
             let window = make_window(title, true, dark);
             let place_before = title_field(frame_view(window), title_str).expect("the title is shown");
             let (bar_before, _) = pixels(window);

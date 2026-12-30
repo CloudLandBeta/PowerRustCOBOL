@@ -65,21 +65,25 @@ fn waves(colors: &[Color]) -> String {
 }
 
 /// Stars and the lines between near ones: a tile of 960 × 600 pixels, repeated. Stretched over a tall page, its lines
-/// would be as thick as bars.
+/// would be as thick as bars. The lines are one picture and the stars three, one for each beat they twinkle to: a star
+/// that dims by itself has the browser draw the whole picture again on every frame.
 fn constellation(colors: &[Color], id: &str) -> String {
     const N: usize = 46;
     // The golden ratio spreads them evenly with no pattern the eye finds.
     let stars: Vec<(f64, f64)> = (0..N).map(|i| (((i as f64 * 0.618_034) % 1.0) * 160.0, ((i as f64 * 0.754_878 + 0.13) % 1.0) * 100.0)).collect();
-    let mut out = format!("<svg class=\"pr-bd-1\"><defs><pattern id=\"pr-{id}-sky\" width=\"160\" height=\"100\" patternUnits=\"userSpaceOnUse\" patternTransform=\"scale(6)\"><g stroke-width=\"0.18\">");
+    let picture = |n: usize, inside: &str| {
+        format!("<svg class=\"pr-bd-{n}\"><defs><pattern id=\"pr-{id}-sky{n}\" width=\"160\" height=\"100\" patternUnits=\"userSpaceOnUse\" patternTransform=\"scale(6)\">{inside}</pattern></defs><rect width=\"100%\" height=\"100%\" fill=\"url(#pr-{id}-sky{n})\"/></svg>")
+    };
+    let mut lines = String::from("<g stroke-width=\"0.18\">");
     for (i, a) in stars.iter().enumerate() {
         for b in stars.iter().skip(i + 1).filter(|b| (a.0 - b.0).hypot(a.1 - b.1) < 17.0) {
-            let _ = write!(out, "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-opacity=\"0.45\"/>", num(a.0), num(a.1), num(b.0), num(b.1), colors[i % colors.len()]);
+            let _ = write!(lines, "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-opacity=\"0.45\"/>", num(a.0), num(a.1), num(b.0), num(b.1), colors[i % colors.len()]);
         }
     }
-    out.push_str("</g>");
+    lines.push_str("</g>");
+    let mut beats = [String::new(), String::new(), String::new()];
     for (i, (x, y)) in stars.iter().enumerate() {
-        let _ = write!(out, "<circle class=\"pr-bd-star{}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"/>", i % 3 + 1, num(*x), num(*y), num(0.22 + 0.14 * (i % 3) as f64), colors[i % colors.len()]);
+        let _ = write!(beats[i % 3], "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"/>", num(*x), num(*y), num(0.22 + 0.14 * (i % 3) as f64), colors[i % colors.len()]);
     }
-    let _ = write!(out, "</pattern></defs><rect width=\"100%\" height=\"100%\" fill=\"url(#pr-{id}-sky)\"/></svg>");
-    out
+    std::iter::once(picture(1, &lines)).chain(beats.iter().enumerate().map(|(i, b)| picture(i + 2, b))).collect()
 }

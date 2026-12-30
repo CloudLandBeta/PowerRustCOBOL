@@ -644,6 +644,13 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     }
     s.shot("01-two-visuals");
 
+    // No panel has the browser put it together again whenever the page moves (BUG-058).
+    assert_eq!(
+        s.eval("[document.querySelectorAll('.glass').length > 3, [...document.querySelectorAll('.glass')].filter((g) => getComputedStyle(g).backdropFilter !== 'none').length]"),
+        json!([true, 0]),
+        "a panel of the Studio blurs what is behind it"
+    );
+
     // The insight's theme dresses the others, and its page moves behind them.
     s.eval("document.querySelector('.device').dispatchEvent(new MouseEvent('click', { bubbles: true })); true");
     s.page.click_at("(() => { const b = document.querySelector('.canvas').getBoundingClientRect(); return { x: b.x + 2, y: b.y + 2, width: 4, height: 4 }; })()").unwrap();

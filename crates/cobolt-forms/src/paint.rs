@@ -11842,6 +11842,8 @@ pub(crate) struct ViewerPaintState<'a> {
     /// In fullscreen, the pointer is where this view's toolbar goes (`_ToolbarShown1`, `_ToolbarShown2`, which only the
     /// fullscreen overlay sets, on the copy of the control it draws).
     pub toolbar_shown: bool,
+    /// In fullscreen, how far below the top of this view its toolbar goes (`_ToolbarTop1`, `_ToolbarTop2`, set there too).
+    pub toolbar_top: f32,
     /// `SplitMode != None` — the Split button's pressed state. Split view
     /// itself is T16; the toolbar has to report the state either way.
     pub split: bool,
@@ -11939,6 +11941,7 @@ impl<'a> ViewerPaintState<'a> {
                 }),
             fullscreen: boolean("Fullscreen"),
             toolbar_shown: boolean(&format!("_ToolbarShown{}", view_index + 1)),
+            toolbar_top: ctrl.get_prop(&format!("_ToolbarTop{}", view_index + 1)).and_then(|v| v.as_str().parse().ok()).unwrap_or(0.0),
             split: !text("SplitMode").unwrap_or_else(|| "None".into()).trim().eq_ignore_ascii_case("None"),
             find_open: boolean(&v("FindOpen")),
             find_text: text(&v("SearchText")).unwrap_or_default(),
@@ -12193,7 +12196,9 @@ pub(crate) fn draw_viewer(
     if let Some(band) = result.chrome.and_then(|c| c.toolbar).filter(|_| st.fullscreen) {
         let face = viewer_face_tone(painter.ctx(), ctrl);
         let band = egui_rect_of(band);
-        painter.rect_filled(band, egui::CornerRadius::ZERO, face.to_opaque());
+        // Up to the top of the view: what is above the band is the place of the operating system's title bar, which
+        // comes and goes over it by itself. The document does not show in between.
+        painter.rect_filled(band.with_min_y(rect.min.y), egui::CornerRadius::ZERO, face.to_opaque());
         let a = (st.alpha_mul.clamp(0.0, 1.0) * 255.0) as u8;
         result.toolbar_hits = draw_viewer_toolbar_band(painter, band, st, face, crate::map_tiles::readable_ink(face), a);
         viewer_stash_measurements(painter.ctx(), &ctrl.id, st.view_index, &result);
@@ -12275,6 +12280,7 @@ fn draw_viewer_page(
         &crate::viewer::ChromeOpts {
             fullscreen: st.fullscreen,
             toolbar_shown: st.toolbar_shown,
+            toolbar_top: st.toolbar_top,
             // A Kiosk insight wears no chrome, as `Streamed` does: the page is the whole view.
             streamed: st.is_streamed() || st.kiosk,
             filmstrip: st.filmstrip_shown(),
@@ -22147,6 +22153,7 @@ mod theme_render_tests {
             filmstrip: None,
             fullscreen: false,
             toolbar_shown: false,
+            toolbar_top: 0.0,
             split: false,
             find_open: false,
             find_text: String::new(),
@@ -22284,6 +22291,7 @@ mod theme_render_tests {
                 &crate::viewer::ChromeOpts {
                     fullscreen: false,
                     toolbar_shown: false,
+                    toolbar_top: 0.0,
                     streamed: layout == "Streamed",
                     filmstrip: Some(crate::viewer::FILMSTRIP_DEFAULT_WIDTH),
                     find_open: true,
@@ -22408,6 +22416,7 @@ mod theme_render_tests {
             &crate::viewer::ChromeOpts {
                 fullscreen: false,
                     toolbar_shown: false,
+                    toolbar_top: 0.0,
                 streamed: false,
                 filmstrip: Some(crate::viewer::FILMSTRIP_DEFAULT_WIDTH),
                 find_open: false,

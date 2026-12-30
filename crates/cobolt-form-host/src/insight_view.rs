@@ -104,6 +104,10 @@ pub fn host_script(language: &str) -> String {
     if (now || near) post({ pointer: [e.clientX, e.clientY, innerHeight] });
     near = now;
   }, { capture: true, passive: true });
+  // It may leave through the top in one move.
+  document.documentElement.addEventListener('mouseleave', (e) => {
+    if (e.clientY < 96) post({ pointer: [e.clientX, Math.max(e.clientY, 0), innerHeight] });
+  }, { passive: true });
   Object.defineProperty(globalThis, '__prInsightAnswer', {
     value: (id, ok, text) => {
       const p = pending.get(id);

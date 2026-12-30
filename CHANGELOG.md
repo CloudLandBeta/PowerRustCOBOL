@@ -1,5 +1,13 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.345 — 2026-12-29
+
+**Fix: in full screen on macOS the Viewer's toolbar comes below the window's title bar, and the Studio's panels are drawn once.**
+
+- With a Viewer in full screen, macOS slides the window's title bar down when the mouse reaches the top, and the Viewer's toolbar came to the same place. The title bar now has the top, the toolbar comes right below it, and both stay until the mouse moves below them (BUG-057). On Windows and Linux, and outside full screen, nothing changes.
+- The panels of Visual Insight Studio (Data, Field wells, Visuals and the others) blurred what was behind them, which had the browser put every panel together again whenever anything on the page moved, a background animation included. They could flicker under the mouse. They look the same without the blur, and no longer have it (BUG-058).
+- The stars of the *Constellation* background are now three pictures that the browser fades, instead of one it drew again on every frame. Publish an insight again to get this.
+
 ## 2.1.344 — 2026-12-29
 
 **Fix: an insight inside a form stays in its Viewer, and the cards of an insight no longer flicker at their borders.**

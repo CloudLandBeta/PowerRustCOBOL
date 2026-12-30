@@ -6112,6 +6112,18 @@ pub(crate) fn sync_title_bars(ctx: &egui::Context, changed: (usize, bool)) {
     }
 }
 
+/// [`cobolt_os_blur::full_screen_top`] of the window being drawn, in its egui points.
+pub(crate) fn full_screen_top(ctx: &egui::Context) -> Option<cobolt_forms::render::FullScreenTop> {
+    let outer = ctx.input(|i| i.viewport().outer_rect)?;
+    let zoom = ctx.zoom_factor() as f64;
+    let window = (outer.min.x as f64 * zoom, outer.min.y as f64 * zoom, outer.width() as f64 * zoom, outer.height() as f64 * zoom);
+    let top = cobolt_os_blur::full_screen_top(window)?;
+    Some(cobolt_forms::render::FullScreenTop {
+        height: (top.height / zoom) as f32,
+        pointer: egui::pos2((top.pointer.0 / zoom) as f32, (top.pointer.1 / zoom) as f32),
+    })
+}
+
 /// What the host last gave the operating system for one window's arc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ArcSent {
@@ -6620,6 +6632,7 @@ impl FormHost {
         let ctx = root_ui.ctx().clone();
         let ctx = &ctx;
         cobolt_forms::paint::set_running_form(ctx);
+        cobolt_forms::render::set_full_screen_top(ctx, full_screen_top);
         // Light visuals baseline — a fresh egui context defaults to DARK mode,
         // which leaks dark widget fills (labels, text boxes) into the form and
         // breaks parity with the designer canvas. Set once.

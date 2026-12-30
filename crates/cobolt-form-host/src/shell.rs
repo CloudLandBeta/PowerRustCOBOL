@@ -2217,6 +2217,7 @@ impl ShellApp {
     /// window's OS blur, so a headless run can drive it (spec 084).
     pub(crate) fn frame(&mut self, root_ui: &mut Ui) {
         cobolt_forms::paint::set_running_form(root_ui.ctx());
+        cobolt_forms::render::set_full_screen_top(root_ui.ctx(), crate::host::full_screen_top);
         if self.start_minimized {
             self.start_minimized = false;
             root_ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
